@@ -1,0 +1,10 @@
+# local environment and per-user files (never commit)
+.venv/
+__pycache__/
+*.pyc
+config.json
+word_fixes.json
+*.log
+selftest.txt
+build/
+.DS_Store

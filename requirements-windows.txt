@@ -1,0 +1,16 @@
+# PyTorch is installed separately by install.ps1 (CUDA or CPU build).
+transformers>=5.0,<6.0        # 6.x removes pyctcdecode language-model decoding
+huggingface_hub
+sentencepiece
+protobuf
+numpy
+scipy
+soundfile
+sounddevice
+pyperclip
+pystray
+pillow
+pynput
+# pyctcdecode fork used by Google's MedASR notebook (pure Python)
+pyctcdecode @ https://github.com/mediacatch/pyctcdecode/archive/ff49fc562bf8fc5d6697d4dcd34188dd630cc977.zip
+# kenlm: install.ps1 uses the prebuilt wheel in windows/wheels (no Windows wheel exists on PyPI)

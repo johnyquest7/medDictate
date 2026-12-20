@@ -1,0 +1,16 @@
+torch
+torchaudio
+transformers>=5.0,<6.0        # 6.x removes pyctcdecode language-model decoding
+huggingface_hub
+sentencepiece
+protobuf
+numpy
+scipy
+soundfile
+sounddevice
+rumps
+pyobjc-core
+pyobjc-framework-Cocoa
+pyobjc-framework-ApplicationServices
+pyctcdecode @ https://github.com/mediacatch/pyctcdecode/archive/ff49fc562bf8fc5d6697d4dcd34188dd630cc977.zip
+kenlm==0.3.0                  # builds from source; needs Xcode command-line tools and cmake
