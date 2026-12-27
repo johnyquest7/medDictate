@@ -17,6 +17,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-windows:
@@ -123,8 +125,20 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: List release assets
-        run: ls -lh release-assets
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (cd release-assets && sha256sum MedDictate-* > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+          ls -lh release-assets
+
+      - name: Attest build provenance (cryptographic SLSA verification)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/MedDictate-Setup-Windows.exe
+            release-assets/MedDictate-Windows-Portable.zip
+            release-assets/MedDictate-Installer-macOS.pkg
+            release-assets/MedDictate-macOS.dmg
 
       - name: Publish Release
         env:
@@ -133,17 +147,30 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${{ github.ref_name }}"
           else
-            TAG="v${{ inputs.version || '1.2.0' }}"
+            TAG="v${{ inputs.version || '1.2.2' }}"
           fi
+          SUMS="$(cat release-assets/SHA256SUMS.txt)"
           cat <<EOF > release_notes.md
           ### MedDictate ${TAG} — Seamless Zero-Login Installers (Windows & macOS)
 
-          - **No Hugging Face account or token required:** Accept Google's Health AI Developer Foundations Terms directly in the native installer wizard; verified model assets (including pre-exported lossless \`medasr_fp32.onnx\`) download automatically from GitHub Releases (\`models-v1\`) with SHA-256 verification and run 100% offline thereafter.
+          - **No Hugging Face account or token required:** Accept the license agreement (incorporating Google's Health AI Developer Foundations Terms) directly in the native installer wizard; verified model assets (including pre-exported lossless \`medasr_fp32.onnx\`) download automatically from GitHub Releases (\`models-v1\`) with SHA-256 verification and run offline thereafter.
           - **Windows:** \`MedDictate-Setup-Windows.exe\` (no admin needed) or \`MedDictate-Windows-Portable.zip\`
             - Automatically detects NVIDIA GPUs (CUDA 12.8/12.4 + BF16 on RTX 30/40/50 or FP32 on RTX 20) vs CPU-only PCs (downloads pre-exported lossless ONNX Runtime FP32 directly — no local ONNX export step).
           - **macOS:** \`MedDictate-Installer-macOS.pkg\` or \`MedDictate-macOS.dmg\`
             - Automatically escapes Rosetta 2 on Apple Silicon, installs native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **pre-exported lossless ONNX Runtime FP32** on Intel Macs.
           - **All platforms:** 7–8x faster lossless 6-gram KenLM CTC decoding (\`FastCTCDecoder\`) and live background chunk streaming while speaking.
+
+          ### Security & Verification (Unsigned Personal Project)
+          Because this is an independent open-source personal project built without a paid commercial code-signing certificate, Windows SmartScreen/Edge and macOS Gatekeeper may show an "unrecognized / unidentified publisher" prompt:
+          - **Windows:** Click **Keep** in the browser, then **More info** -> **Run anyway** (or download \`MedDictate-Windows-Portable.zip\` to inspect every script before running \`install.bat\`).
+          - **macOS:** **Right-click** -> **Open** (or *System Settings -> Privacy & Security -> Open Anyway*).
+          - **Cryptographic GitHub Build Provenance:** Every installer below is signed with a GitHub Actions SLSA build provenance attestation proving it was built unmodified from this public repository. Verify with:
+            \`gh attestation verify MedDictate-Setup-Windows.exe -R ${{ github.repository }}\`
+
+          ### SHA-256 Checksums (\`SHA256SUMS.txt\`)
+          \`\`\`text
+          ${SUMS}
+          \`\`\`
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

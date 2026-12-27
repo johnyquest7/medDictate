@@ -32,7 +32,8 @@ The installer detects your exact hardware automatically (`tools/detect_hardware.
 
 **Option A — Installer package (recommended):**
 1. Download **`MedDictate-Setup-Windows.exe`** from [GitHub Releases](https://github.com/johnyquest7/medDictate/releases/latest) (no admin privileges required; installs to `%LocalAppData%\MedDictate`).
-2. Run the setup wizard, accept the license agreement, and pick your shortcuts. It automatically detects your hardware, downloads the verified models for your PC, runs an offline self-test, and leaves a full log in `install.log`.
+2. Because this is an unsigned personal open-source project, Windows Edge/Chrome and SmartScreen may show an *"unrecognized app / unknown publisher"* prompt: click **Keep** in the browser, then **More info → Run anyway** (or verify the download against `SHA256SUMS.txt` / `gh attestation verify MedDictate-Setup-Windows.exe -R johnyquest7/medDictate`).
+3. Run the setup wizard, accept the license agreement, and pick your shortcuts. It automatically detects your hardware, downloads the verified models for your PC, runs an offline self-test, and leaves a full log in `install.log`.
 
 **Option B — From source / portable ZIP:**
 1. Download `MedDictate-Windows-Portable.zip` from Releases (or `git clone`) to a folder such as `C:\Users\<you>\MedDictate`.

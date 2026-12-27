@@ -57,8 +57,8 @@
           </div>
 
           <p class="hero-meta">
-            <span><strong>Release:</strong> v1.2.1</span>
-            <span><strong>Models:</strong> SHA-256 verified</span>
+            <span><strong>Release:</strong> v1.2.2</span>
+            <span><strong>Verified:</strong> SHA-256 &amp; GitHub Provenance</span>
             <span><strong>Status:</strong> Personal project &middot; Not HIPAA-compliant</span>
           </p>
         </div>
@@ -193,7 +193,7 @@
           <div class="download-grid">
             <article class="surface-card">
               <div>
-                <p class="card-meta">v1.2.1 &middot; 2.9 MB &middot; Per-user install (no admin required)</p>
+                <p class="card-meta">v1.2.2 &middot; 2.9 MB &middot; Per-user install (no admin required)</p>
                 <h3>Windows Setup Installer (.exe)</h3>
                 <p>Installs to <code>%LocalAppData%\MedDictate</code> with Start Menu &amp; Desktop shortcuts, click-through license screen, automatic NVIDIA CUDA vs. ONNX FP32 CPU selection, and a full <code>install.log</code>.</p>
               </div>
@@ -204,7 +204,7 @@
 
             <article class="surface-card">
               <div>
-                <p class="card-meta">v1.2.1 &middot; 875 KB &middot; Extract &amp; run install.bat</p>
+                <p class="card-meta">v1.2.2 &middot; 878 KB &middot; Extract &amp; run install.bat</p>
                 <h3>Windows Portable Archive (.zip)</h3>
                 <p>Self-contained folder with <code>install.bat</code>, prebuilt Python 3.12 <code>kenlm</code> wheel, hardware detector, and SHA-256 model downloader. Ideal if you prefer a portable directory.</p>
               </div>
@@ -219,7 +219,7 @@
           <div class="download-grid">
             <article class="surface-card">
               <div>
-                <p class="card-meta">v1.2.1 &middot; 103 KB &middot; Apple Silicon &amp; Intel</p>
+                <p class="card-meta">v1.2.2 &middot; 107 KB &middot; Apple Silicon &amp; Intel</p>
                 <h3>macOS Guided Installer (.pkg)</h3>
                 <p>Native macOS installer with built-in license acceptance that installs <code>MedDictate.app</code> into <code>/Applications</code>, escapes Rosetta 2 on Apple Silicon, installs native MLX BF16 or ONNX FP32, and runs an offline self-test.</p>
               </div>
@@ -230,7 +230,7 @@
 
             <article class="surface-card">
               <div>
-                <p class="card-meta">v1.2.1 &middot; 123 KB &middot; Drag-and-drop bundle</p>
+                <p class="card-meta">v1.2.2 &middot; 126 KB &middot; Drag-and-drop bundle</p>
                 <h3>macOS Disk Image (.dmg)</h3>
                 <p>Drag <code>MedDictate.app</code> into Applications and double-click. First launch opens Terminal automatically to configure your Mac’s optimal stack. <em>Right-click &rarr; Open on first run (unsigned build).</em></p>
               </div>
@@ -240,6 +240,18 @@
             </article>
           </div>
         </div>
+
+        <aside class="verify-box" aria-label="Security warnings and cryptographic verification">
+          <h3>Seeing a Windows SmartScreen or macOS security warning?</h3>
+          <p>
+            Because MedDictate is a free, unsigned open-source personal project built on public GitHub Actions without a paid commercial code-signing certificate, Windows Edge/SmartScreen and macOS Gatekeeper flag new downloads as an &ldquo;unrecognized / unidentified publisher.&rdquo;
+          </p>
+          <ul>
+            <li><strong>Windows:</strong> Click <strong>Keep</strong> in your browser, then <strong>More info &rarr; Run anyway</strong> in SmartScreen (or use the Portable ZIP to inspect every script before running <code>install.bat</code>).</li>
+            <li><strong>macOS:</strong> <strong>Right-click &rarr; Open</strong> (or <em>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</em>).</li>
+            <li><strong>Verify authenticity:</strong> Compare against <a href="https://github.com/johnyquest7/medDictate/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> or verify the cryptographic GitHub Actions SLSA build provenance attestation with <code>gh attestation verify MedDictate-Setup-Windows.exe -R johnyquest7/medDictate</code>.</li>
+          </ul>
+        </aside>
 
         <div class="table-wrap" aria-label="Automatic hardware acceleration matrix">
           <table class="data-table">

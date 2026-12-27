@@ -687,6 +687,40 @@ kbd {
   gap: 12px;
 }
 
+.verify-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-hairline);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  box-shadow: var(--shadow-sm);
+}
+
+.verify-box h3 {
+  margin: 0 0 8px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.verify-box p {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.verify-box ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.89rem;
+  color: var(--ink-secondary);
+}
+
+.verify-box li + li {
+  margin-top: 5px;
+}
+
 /* Tables */
 .table-wrap {
   background: var(--bg-surface);
