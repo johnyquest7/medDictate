@@ -1,3 +1,4 @@
+mlx; sys_platform == "darwin" and platform_machine == "arm64"
 torch
 torchaudio
 transformers>=5.0,<6.0        # 6.x removes pyctcdecode language-model decoding

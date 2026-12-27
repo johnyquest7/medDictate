@@ -23,11 +23,13 @@ say "Creating Python 3.12 environment (.venv)"
 export VIRTUAL_ENV="$APP/.venv"
 PY="$APP/.venv/bin/python"
 
-say "Installing packages (Transformers 5.x pinned; kenlm compiles, ~1 min)"
+say "Installing packages (MLX on Apple Silicon + Transformers 5.x; kenlm compiles, ~1 min)"
 "$UV" pip install -r "$APP/requirements-mac.txt" || {
-  echo "Full install failed; retrying without kenlm (MedDictate still works, without the language model)"
-  grep -v '^kenlm' "$APP/requirements-mac.txt" > /tmp/meddictate-req.txt
+  echo "Full install failed; retrying without optional mlx/kenlm (MedDictate falls back to PyTorch MPS/CPU)"
+  grep -Ev '^(kenlm|mlx)' "$APP/requirements-mac.txt" > /tmp/meddictate-req.txt
   "$UV" pip install -r /tmp/meddictate-req.txt
+  "$UV" pip install kenlm==0.3.0 || true
+  [ "$(uname -m)" = "arm64" ] && "$UV" pip install mlx || true
 }
 
 say "Checking Hugging Face access to google/medasr"

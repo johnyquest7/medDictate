@@ -6,5 +6,8 @@ config.json
 word_fixes.json
 *.log
 selftest.txt
+*.onnx
+*.onnx.tmp
+*.onnx.data
 build/
 .DS_Store

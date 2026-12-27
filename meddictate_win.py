@@ -107,6 +107,7 @@ class WarmRecorder:
         self.ring = collections.deque()
         self.ring_len = 0
         self.rate = SR
+        self._on_chunk = None
         self.open()
 
     def open(self):
@@ -138,34 +139,58 @@ class WarmRecorder:
 
     def _cb(self, indata, frames, t, status):  # noqa: ARG002
         chunk = indata[:, 0].copy()
+        cb = None
         with self.lock:
             if self.recording:
-                self.frames.append(chunk)
-                return
-            self.ring.append(chunk)
-            self.ring_len += chunk.size
-            limit = int(self.rate * self.preroll_s)
-            while self.ring and self.ring_len - self.ring[0].size >= limit:
-                self.ring_len -= self.ring.popleft().size
+                if self._on_chunk is not None:
+                    cb = self._on_chunk
+                else:
+                    self.frames.append(chunk)
+            else:
+                self.ring.append(chunk)
+                self.ring_len += chunk.size
+                limit = int(self.rate * self.preroll_s)
+                while self.ring and self.ring_len - self.ring[0].size >= limit:
+                    self.ring_len -= self.ring.popleft().size
+        if cb is not None:
+            cb(chunk)
 
-    def start(self):
+    def start(self, stream_factory=None):
         with self.open_lock:  # waits if a reopen is in progress
             if self.stream is None or not self.stream.active:
                 self._open()  # mic was unplugged or stream died
         with self.lock:
-            self.frames = list(self.ring)
+            preroll = list(self.ring)
             self.ring.clear()
             self.ring_len = 0
+            if stream_factory is not None:
+                stream = stream_factory(self.rate, preroll)
+                self._on_chunk = stream.feed
+                self.frames = []
+                self.recording = True
+                return stream
+            self._on_chunk = None
+            self.frames = preroll
             self.recording = True
+            return None
 
     def stop(self):
         with self.lock:
             self.recording = False
+            self._on_chunk = None
             frames, self.frames = self.frames, []
         threading.Thread(target=self._reopen, daemon=True).start()
         if not frames:
             return np.zeros(0, dtype=np.float32)
         return resample(np.concatenate(frames), self.rate, SR)
+
+    def stop_stream(self):
+        """Stop forwarding chunks to the StreamingSession without blocking the UI thread."""
+        with self.lock:
+            self.recording = False
+            self._on_chunk = None
+            self.frames = []
+        threading.Thread(target=self._reopen, daemon=True).start()
 
     def _reopen(self):
         try:
@@ -265,6 +290,7 @@ class App:
         self.state = "loading"
         self.recorder = None  # opened in load_model, off the UI thread
         self.tr = Transcriber(cfg)
+        self._stream = None
         self.history = []
         self._down = False
         self._armed = False
@@ -319,7 +345,7 @@ class App:
 
         load_fixes()  # creates word_fixes.json on first run
         threading.Thread(target=self.load_model, daemon=True).start()
-        self.root.after(50, self.pump)
+        self.root.after(15, self.pump)
         self.root.after(500, self.tick)
         self.root.after(250, self.animate)
 
@@ -412,7 +438,7 @@ class App:
                     return
         except queue.Empty:
             pass
-        self.root.after(50, self.pump)
+        self.root.after(15, self.pump)
 
     def animate(self):
         if self.ind:
@@ -455,7 +481,9 @@ class App:
         try:
             if self.recorder is None:
                 self.recorder = WarmRecorder(cfg.get("preroll_seconds", 0.6))
-            self.recorder.start()
+            self._stream = self.recorder.start(
+                stream_factory=lambda rate, preroll: self.tr.new_stream(rate, initial_frames=preroll)
+            )
         except Exception as e:  # noqa: BLE001
             log.exception("mic error")
             self.set_status(f"Microphone error: {e}"[:70])
@@ -473,10 +501,13 @@ class App:
         self.tray.update_menu()
 
     def stop_rec(self):
-        audio = self.recorder.stop()
+        self.recorder.stop_stream()
+        stream, self._stream = self._stream, None
         play("stop")
         self.recb.config(text="● Start")
-        if audio.size < SR * 0.4:
+        if stream is None or stream.duration_s < 0.4:
+            if stream is not None:
+                stream.cancel()
             self.state = "idle"
             self.set_status("Too short - nothing recorded")
             if self.ind:
@@ -487,14 +518,14 @@ class App:
         if self.ind:
             self.ind.transcribing()
         self.tray.update_menu()
-        threading.Thread(target=self.work, args=(audio,), daemon=True).start()
+        threading.Thread(target=self.work, args=(stream,), daemon=True).start()
 
-    def work(self, audio):
+    def work(self, stream):
         try:
             t0 = time.time()
-            raw = self.tr.transcribe(audio)
+            raw, dur_s = stream.finish()
             text = apply_fixes(postprocess(raw, cfg["spoken_punctuation"], cfg["remove_fillers"]), load_fixes())
-            log.info("Transcribed %.1fs audio in %.2fs", audio.size / SR, time.time() - t0)
+            log.info("Transcribed %.1fs audio in %.2fs", dur_s, time.time() - t0)
             if cfg["log_transcripts"]:
                 log.info("RAW: %s", raw)
             self.q.put(("done", text))
@@ -511,9 +542,11 @@ class App:
                 self.ind.flash("No speech detected", ok=False)
             return
         inserted = False
+        already_copied = False
         if cfg.get("insert_at_cursor", True):
             inserted = self.insert_at_cursor(text)
-        if cfg["auto_copy"] or inserted:
+            already_copied = inserted and cfg.get("insert_method", "paste") != "type"
+        if (cfg["auto_copy"] or inserted) and not already_copied:
             pyperclip.copy(text)  # stays on the clipboard so Ctrl+V works again
         self.text.delete("1.0", "end")
         self.text.insert("1.0", text)
@@ -560,6 +593,9 @@ class App:
 
     def quit(self):
         try:
+            if self._stream is not None:
+                self._stream.cancel()
+                self._stream = None
             self.listener.stop()
             self.tray.stop()
             if self.recorder:

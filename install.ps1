@@ -32,7 +32,7 @@ if ($gpu) {
     Say "Installing PyTorch with CUDA 12.8 (works with any recent NVIDIA driver, RTX 20xx and newer)"
     & $uv pip install --reinstall-package torch --reinstall-package torchaudio torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 } else {
-    Say "No NVIDIA GPU: installing CPU PyTorch"
+    Say "No NVIDIA GPU: installing CPU PyTorch + ONNX Runtime (lossless FP32 CPU acceleration)"
     & $uv pip install --reinstall-package torch --reinstall-package torchaudio torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 }
 if ($LASTEXITCODE -ne 0) { throw "PyTorch install failed" }
@@ -41,6 +41,16 @@ if ($LASTEXITCODE -ne 0) { throw "PyTorch install failed" }
 Say "Installing MedDictate packages (Transformers 5.x is pinned: 6.x drops language-model decoding)"
 & $uv pip install -r "$App\requirements-windows.txt"
 if ($LASTEXITCODE -ne 0) { throw "Package install failed" }
+
+if (-not $gpu) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $uv pip install onnxruntime onnx onnxscript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ONNX Runtime install skipped; MedDictate will use PyTorch CPU." -ForegroundColor Yellow
+    }
+    $ErrorActionPreference = $prevEap
+}
 
 # ---------------------------------------------------------------- kenlm (medical language model)
 Say "Installing kenlm (for Google's 6-gram medical language model)"
@@ -70,6 +80,18 @@ MedASR is a gated model. Before continuing:
     & "$App\.venv\Scripts\hf.exe" auth login
     & $py -c "from huggingface_hub import model_info; model_info('google/medasr')"
     if ($LASTEXITCODE -ne 0) { throw "Still no access to google/medasr. Accept the terms on its page and run install.bat again." }
+}
+
+# ---------------------------------------------------------------- CPU ONNX export (lossless FP32)
+if (-not $gpu) {
+    Say "Exporting lossless FP32 ONNX model for faster CPU inference (one-time)"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $py "$App\meddictate.py" --export-onnx
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ONNX export skipped; MedDictate will use PyTorch CPU." -ForegroundColor Yellow
+    }
+    $ErrorActionPreference = $prevEap
 }
 
 # ---------------------------------------------------------------- self-test (downloads the model once)

@@ -85,9 +85,12 @@ To copy your fixes to another computer, copy `word_fixes.json` into that compute
 |---|---|---|
 | `hotkey_windows` | `right_ctrl` | Windows hotkey: `right_ctrl`, `right_alt`, `right_shift`, `scroll_lock`, `pause`, `f1`–`f24` |
 | `hotkey` | `right_option` | Mac hotkey: `right_option`, `right_command`, `right_control`, `right_shift`, `fn` |
-| `device` | `auto` | `auto` (CUDA, then Apple GPU, then CPU), or force `cuda`, `mps` or `cpu` |
+| `device` | `auto` | `auto` (`cuda` → Apple Silicon `mlx` → `mps` → `cpu`), or force `cuda`, `mlx`, `mps`, `cpu` |
+| `precision` | `auto` | `auto` (lossless `bf16` on CUDA/MLX/MPS, `fp32` on CPU), or force `fp32`, `bf16`, `fp16` |
+| `use_onnx_cpu` | `true` | CPU only: automatically use cached lossless `medasr_fp32.onnx` via ONNX Runtime when present |
+| `stream_while_recording` | `true` | Pre-encode completed 20 s chunks in the background while you speak (same accuracy, much lower wait after Stop) |
 | `use_language_model` | `true` | Google's 6-gram medical LM (~25% fewer word errors). `false` = faster plain decoding |
-| `beam_width` | `auto` | LM search width: `auto` = 32 on an NVIDIA GPU, 8 otherwise. Higher is a little more accurate and slower |
+| `beam_width` | `auto` | LM search width: `auto` = 32 on CUDA/MLX, 8 otherwise. Higher is a little more accurate and slower |
 | `insert_at_cursor` | `true` | Windows: put the text where the cursor is |
 | `insert_method` | `paste` | Windows: `paste` (Ctrl+V), or `type` for apps that block pasting |
 | `auto_copy` | `true` | Copy the text to the clipboard |
@@ -108,7 +111,8 @@ Pull or download the new files over the old folder, then run the installer again
 
 ## Troubleshooting
 
-- **Check the install:** `.venv\Scripts\python.exe meddictate.py --selftest` (Mac: `.venv/bin/python meddictate.py --selftest`). The first line says the mode, e.g. `CUDA + LM`, `CPU + LM` or `MPS + LM`, and the result is saved to `selftest.txt`.
+- **Check the install:** `.venv\Scripts\python.exe meddictate.py --selftest` (Mac: `.venv/bin/python meddictate.py --selftest`). The first line says the mode, e.g. `CUDA BF16 + LM`, `MLX BF16 + LM`, `CPU ONNX-FP32 + LM` or `MPS BF16 + LM`, and the result is saved to `selftest.txt`.
+- **Export ONNX manually (CPU-only PCs):** `.venv\Scripts\python.exe meddictate.py --export-onnx` builds and verifies `medasr_fp32.onnx` (~20–25% faster CPU inference, 0% accuracy loss). `install.bat` runs this automatically on PCs without an NVIDIA GPU.
 - **Log:** `meddictate.log` in the MedDictate folder.
 - **Only "CPU" on a GPU PC:** update the NVIDIA driver, then run `install.bat` again.
 - **No "+ LM":** kenlm didn't load. On Windows, install the Microsoft Visual C++ runtime (`winget install Microsoft.VCRedist.2015+.x64`) and run the installer again.
@@ -122,15 +126,16 @@ The wheel in `windows/wheels` is for Python 3.12 (64-bit), which the installer a
 
 | File | Purpose |
 |---|---|
-| `meddictate.py` | Shared engine (model, LM, cleanup, word fixes) and the Mac menu-bar app |
+| `meddictate.py` | Shared engine (model, fast CTC+LM decoder, background chunk streaming, cleanup, word fixes) and the Mac menu-bar app |
+| `medasr_mlx.py` | Native Apple Silicon MLX backend (loads official `google/medasr` weights directly in BF16) |
 | `meddictate_win.py` | Windows tray app (hotkey, warm microphone, indicator, insert at cursor) |
-| `install.bat` / `install.ps1` | Windows installer |
-| `install.command` / `MedDictate.command` | Mac installer and launcher |
+| `install.bat` / `install.ps1` | Windows installer (CUDA, or CPU + lossless ONNX Runtime export) |
+| `install.command` / `MedDictate.command` | Mac installer (MLX on Apple Silicon) and launcher |
 | `requirements-*.txt` | Package lists (PyTorch on Windows is chosen by the installer) |
 | `windows/wheels/` | Prebuilt kenlm wheel for Windows, Python 3.12 |
-| `tools/` | kenlm build helper for Windows |
+| `tools/` | `export_onnx.py` (CPU ONNX exporter) and Windows kenlm build helper |
 | `icon.ico`, `icon.png` | App icon |
 
 ## Credits
 
-Speech model and language model: [Google MedASR](https://huggingface.co/google/medasr), used under its Health AI Developer Foundations terms. Decoding uses [kenlm](https://github.com/kpu/kenlm) (LGPL) and a [pyctcdecode](https://github.com/mediacatch/pyctcdecode) fork, following Google's MedASR notebook.
+Speech model and language model: [Google MedASR](https://huggingface.co/google/medasr), used under its Health AI Developer Foundations terms. Decoding uses [kenlm](https://github.com/kpu/kenlm) (LGPL) with a fast CTC beam search matching Google's MedASR notebook.
