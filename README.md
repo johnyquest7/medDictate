@@ -156,7 +156,8 @@ The wheel in `windows/wheels` is for Python 3.12 (64-bit), which the installer a
 | `install.command` / `MedDictate.command` | Mac installer (MLX on Apple Silicon) and launcher |
 | `requirements-*.txt` | Package lists (PyTorch on Windows is chosen by the installer) |
 | `windows/wheels/` | Prebuilt kenlm wheel for Windows, Python 3.12 |
-| `tools/` | `export_onnx.py` (CPU ONNX exporter) and Windows kenlm build helper |
+| `packaging/` | Windows Inno Setup `.exe` builder (`packaging/windows/`) and macOS `.app`/`.pkg`/`.dmg` builder (`packaging/macos/`) |
+| `tools/` | `detect_hardware.py` (auto-tuning), `export_onnx.py` (CPU ONNX exporter), and Windows kenlm build helper |
 | `icon.ico`, `icon.png` | App icon |
 
 ## Credits
