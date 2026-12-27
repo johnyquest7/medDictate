@@ -25,6 +25,7 @@ from pathlib import Path
 
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 import warnings
 warnings.filterwarnings("ignore")
@@ -1412,9 +1413,17 @@ def run_app():
 
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
-        selftest()
+        try:
+            selftest()
+        except Exception:  # noqa: BLE001
+            log.exception("selftest failed")
+            raise
     elif "--export-onnx" in sys.argv:
-        from tools.export_onnx import export_medasr_onnx
-        export_medasr_onnx(force="--force" in sys.argv)
+        try:
+            from tools.export_onnx import export_medasr_onnx
+            export_medasr_onnx(force="--force" in sys.argv)
+        except Exception:  # noqa: BLE001
+            log.exception("ONNX export failed")
+            raise
     else:
         run_app()

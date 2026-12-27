@@ -79,16 +79,46 @@ CFG_FLAGS="--write-config"
 
 # ---------------------------------------------------------------- Hugging Face access (MedASR is gated)
 say "Checking Hugging Face access to google/medasr"
-if ! "$PY" -c "from huggingface_hub import model_info; model_info('google/medasr')" 2>/dev/null; then
-  cat <<'MSG'
+HF_READY=0
+for _attempt in 1 2 3 4 5; do
+  set +e
+  HF_STATUS="$("$PY" "$APP/tools/check_hf_access.py" 2>&1)"
+  HF_CODE=$?
+  set -e
+  if [ "$HF_CODE" = "0" ]; then
+    printf "    \033[32mHugging Face access verified (%s).\033[0m\n" "$HF_STATUS"
+    HF_READY=1
+    break
+  elif [ "$HF_CODE" = "10" ]; then
+    cat <<'MSG'
 
-MedASR is a gated model. Before continuing:
-  1. Sign in at https://huggingface.co and accept the terms at https://huggingface.co/google/medasr
-  2. Create a READ token at https://huggingface.co/settings/tokens
-  3. Paste it below (you type it yourself; it is stored only in your user profile)
+MedASR is a gated Google model on Hugging Face. Before continuing:
+  1. Sign in at https://huggingface.co and click "Agree and access repository" at:
+       https://huggingface.co/google/medasr
+  2. Log in below (either via browser OAuth, or paste a READ token from
+       https://huggingface.co/settings/tokens )
 MSG
-  "$APP/.venv/bin/hf" auth login
-  "$PY" -c "from huggingface_hub import model_info; model_info('google/medasr')"
+    "$APP/.venv/bin/hf" auth login || true
+  elif [ "$HF_CODE" = "11" ]; then
+    cat <<MSG
+
+You are logged in to Hugging Face ($HF_STATUS), but you have not yet accepted
+Google's terms for MedASR.
+  1. Open:  https://huggingface.co/google/medasr
+  2. Click "Agree and access repository" (instant approval).
+MSG
+    printf "Press Enter after accepting the terms (or type 'login' to switch accounts, 'q' to cancel): "
+    read -r ANS || true
+    [ "$ANS" = "q" ] && exit 1
+    [ "$ANS" = "login" ] && ("$APP/.venv/bin/hf" auth login || true)
+  else
+    echo "Could not check Hugging Face access: $HF_STATUS" >&2
+    exit 1
+  fi
+done
+if [ "$HF_READY" != "1" ]; then
+  echo "Still no access to google/medasr. Accept the terms at https://huggingface.co/google/medasr and run install.command again." >&2
+  exit 1
 fi
 
 # ---------------------------------------------------------------- Intel/CPU ONNX export (lossless FP32)

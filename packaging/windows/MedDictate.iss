@@ -52,20 +52,21 @@ Source: "..\..\icon.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\tools\detect_hardware.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\tools\export_onnx.py"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\..\tools\check_hf_access.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\tools\build_kenlm_windows.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\tools\kenlm_setup_patched.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\windows\wheels\*"; DestDir: "{app}\windows\wheels"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\MedDictate"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Comment: "MedDictate - local medical dictation"
-Name: "{group}\Re-run Hardware Setup"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Reconfigure"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"
+Name: "{group}\Re-run Hardware Setup"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Reconfigure -PauseOnExit"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"
 Name: "{group}\Uninstall MedDictate"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\MedDictate"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Comment: "MedDictate - local medical dictation"; Tasks: desktopicon
 Name: "{userstartup}\MedDictate"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Tasks: autostart
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts"; WorkingDir: "{app}"; StatusMsg: "Detecting hardware and configuring MedDictate (CUDA GPU or ONNX FP32 CPU)..."; Tasks: not forcecpu; Flags: waituntilterminated
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Cpu"; WorkingDir: "{app}"; StatusMsg: "Configuring MedDictate for CPU + lossless ONNX Runtime..."; Tasks: forcecpu; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -PauseOnExit"; WorkingDir: "{app}"; StatusMsg: "Detecting hardware and configuring MedDictate (CUDA GPU or ONNX FP32 CPU)..."; Tasks: not forcecpu; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Cpu -PauseOnExit"; WorkingDir: "{app}"; StatusMsg: "Configuring MedDictate for CPU + lossless ONNX Runtime..."; Tasks: forcecpu; Flags: waituntilterminated
 Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; Description: "Launch MedDictate now"; Flags: nowait postinstall skipifsilent unchecked
 
 [UninstallDelete]
@@ -73,5 +74,6 @@ Type: filesandordirs; Name: "{app}\.venv"
 Type: filesandordirs; Name: "{app}\__pycache__"
 Type: files; Name: "{app}\medasr_fp32.onnx"
 Type: files; Name: "{app}\medasr_fp32.onnx.tmp"
+Type: files; Name: "{app}\install.log"
 Type: files; Name: "{app}\meddictate.log"
 Type: files; Name: "{app}\selftest.txt"

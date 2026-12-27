@@ -40,10 +40,13 @@ jobs:
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Building Windows installer version $v"
 
-      - name: Verify Python syntax & hardware detector
+      - name: Verify Python & PowerShell syntax + hardware detector
         shell: pwsh
         run: |
-          python -m py_compile meddictate.py meddictate_win.py medasr_mlx.py tools\detect_hardware.py tools\export_onnx.py
+          python -m py_compile meddictate.py meddictate_win.py medasr_mlx.py tools\detect_hardware.py tools\export_onnx.py tools\check_hf_access.py
+          $errs = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errs) | Out-Null
+          if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Error $_ }; exit 1 }
           python tools\detect_hardware.py --summary
 
       - name: Ensure Inno Setup 6 is installed
@@ -91,7 +94,7 @@ jobs:
 
       - name: Verify Python & shell syntax + hardware detector
         run: |
-          python3 -m py_compile meddictate.py medasr_mlx.py tools/detect_hardware.py tools/export_onnx.py
+          python3 -m py_compile meddictate.py medasr_mlx.py tools/detect_hardware.py tools/export_onnx.py tools/check_hf_access.py
           bash -n install.command MedDictate.command packaging/macos/build_pkg.sh
           python3 tools/detect_hardware.py --summary
 

@@ -30,6 +30,7 @@ for f in meddictate.py medasr_mlx.py requirements-mac.txt install.command MedDic
 done
 cp "$REPO/tools/detect_hardware.py" "$RES/tools/detect_hardware.py"
 cp "$REPO/tools/export_onnx.py" "$RES/tools/export_onnx.py"
+cp "$REPO/tools/check_hf_access.py" "$RES/tools/check_hf_access.py"
 chmod +x "$RES/install.command" "$RES/MedDictate.command"
 
 # Build AppIcon.icns from icon.png using macOS sips + iconutil
