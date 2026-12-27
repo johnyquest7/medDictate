@@ -29,11 +29,12 @@ TERMS_STAMP="$APP/models/medasr/.terms_accepted"
 if [ "$ACCEPT_TERMS" != "1" ] && [ ! -f "$TERMS_STAMP" ] && [ -z "${CI:-}" ]; then
   cat <<'MSG'
 
-Google MedASR License Notice:
-  MedDictate downloads Google MedASR (or its lossless FP32 ONNX derivative),
-  governed by the Health AI Developer Foundations Terms of Use (Section 3.2):
-    https://developers.google.com/health-ai-developer-foundations/terms
-  MedDictate is not a certified medical device; review all transcripts before clinical use.
+MedDictate & Google MedASR Disclaimer / License Notice:
+  - MedDictate is an independent personal project (not an official Google product).
+  - NOT HIPAA-compliant, NOT FDA-cleared, provided "AS IS" with no guarantees for any use.
+  - You are solely responsible for complying with local laws/guidelines and verifying all transcripts.
+  - Model weights/ONNX derivative are subject to Google HAI-DEF Terms of Use (Section 3.2):
+      https://developers.google.com/health-ai-developer-foundations/terms
 MSG
   printf "Do you accept the Google HAI-DEF Terms of Use? [Y/n]: "
   read -r ANS || true

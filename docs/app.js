@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const RELEASE_BASE = "https://github.com/johnyquest7/medDictate/releases/download/v1.2.0";
+  const RELEASE_BASE = "https://github.com/johnyquest7/medDictate/releases/latest/download";
 
   // ----------------------------------------------------------------- OS detection for hero CTA & tabs
   const ua = (navigator.userAgent || "").toLowerCase();
