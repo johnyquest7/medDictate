@@ -517,7 +517,7 @@ kbd {
    Prominent Caution Banner (Non-HIPAA / Personal Project)
    ========================================================================== */
 .caution-strip {
-  margin: 8px 0 24px;
+  margin: 8px auto 36px;
 }
 
 .caution-box {
