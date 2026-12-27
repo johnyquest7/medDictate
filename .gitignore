@@ -10,4 +10,5 @@ selftest.txt
 *.onnx.tmp
 *.onnx.data
 build/
+dist/
 .DS_Store

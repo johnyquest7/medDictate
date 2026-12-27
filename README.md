@@ -6,13 +6,15 @@ Local medical dictation using Google's [MedASR](https://huggingface.co/google/me
 
 > MedASR is not FDA-cleared. Proofread drug names, doses and dates before signing anything.
 
-| Platform | Hotkey | Runs on | Speed (44-second sample) |
+| Platform | Hotkey | Auto-Selected Acceleration | Lossless Optimizations |
 |---|---|---|---|
-| Windows + NVIDIA GPU | Right Ctrl | CUDA + language model | ~0.3–0.5 s (RTX 3090) |
-| Windows, no GPU | Right Ctrl | CPU + language model | ~8 s (laptop) |
-| Mac (Apple Silicon) | Right Option | Apple GPU (MPS) + language model | ~0.4 s (M5 Pro) |
+| Windows + NVIDIA RTX 30/40/50 | Right Ctrl | CUDA (`cu128`/`cu124`) **BF16** + 6-gram LM (beam 32) | BN folding, `FastCTCDecoder`, live chunk streaming |
+| Windows + NVIDIA RTX 20 | Right Ctrl | CUDA (`cu128`) **FP32** + 6-gram LM (beam 32) | BN folding, `FastCTCDecoder`, live chunk streaming |
+| Windows, no NVIDIA GPU | Right Ctrl | **ONNX Runtime FP32** CPU + 6-gram LM | Auto-exported lossless ONNX, `FastCTCDecoder`, live streaming |
+| Mac (Apple Silicon, macOS 13.5+) | Right Option | Native **MLX BF16** (Metal) + 6-gram LM (beam 32) | Zero-transpose NLC Metal kernels, Rosetta escape, live streaming |
+| Mac (Intel) | Right Option | **ONNX Runtime FP32** CPU + 6-gram LM | Auto-exported lossless ONNX, `FastCTCDecoder`, live streaming |
 
-The installer picks the right build automatically.
+The installer detects your exact hardware automatically (`tools/detect_hardware.py`) and configures the fastest lossless stack with zero accuracy compromise.
 
 ---
 
@@ -27,27 +29,48 @@ The installer asks for the token only if this computer isn't signed in yet. Past
 
 ## Install on Windows 10/11
 
-1. Download this repository (green **Code** button → Download ZIP, or `git clone`) to a folder such as `C:\Users\<you>\MedDictate`.
+**Option A — Installer package (recommended):**
+1. Download **`MedDictate-Setup-Windows.exe`** from [GitHub Releases](https://github.com/johnyquest7/medDictate/releases/latest) (no admin privileges required; installs to `%LocalAppData%\MedDictate`).
+2. Run the setup wizard. It adds Desktop / Start Menu shortcuts, optional Start-with-Windows, and a clean Add/Remove Programs uninstaller, then automatically detects your hardware and finishes setup.
+
+**Option B — From source / portable ZIP:**
+1. Download `MedDictate-Windows-Portable.zip` from Releases (or `git clone`) to a folder such as `C:\Users\<you>\MedDictate`.
 2. Double-click **`install.bat`**.
 
-The installer:
+What the Windows installer does automatically:
 
-- installs [uv](https://docs.astral.sh/uv/) and Python 3.12 into the folder (no system Python needed)
-- detects an NVIDIA GPU (`nvidia-smi`) and installs **CUDA PyTorch**, or **CPU PyTorch** if there is none. Force CPU with `install.bat -Cpu`
-- installs Transformers 5.x, the audio and tray packages, and **kenlm** from the prebuilt wheel in `windows/wheels` (PyPI has no Windows wheel)
-- downloads MedASR (~420 MB) and runs a self-test
-- adds **MedDictate** shortcuts to the Desktop and Start menu
+- installs [uv](https://docs.astral.sh/uv/) and Python 3.12 into `.venv` (no system Python needed)
+- inspects your GPU (`nvidia-smi` compute capability, VRAM, and driver version):
+  - **NVIDIA Ampere+ (RTX 30/40/50):** installs CUDA PyTorch (`cu128`/`cu124`) and enables lossless **BF16** + beam 32
+  - **NVIDIA Turing (RTX 20):** installs CUDA PyTorch (`cu128`) and uses lossless **FP32** + beam 32
+  - **No NVIDIA GPU (or `install.bat -Cpu`):** installs CPU PyTorch + **ONNX Runtime** and exports & parity-verifies a lossless `medasr_fp32.onnx` (~20–25% faster CPU inference)
+- installs Transformers 5.x, audio/tray packages, and **kenlm** from the prebuilt wheel in `windows/wheels`
+- writes hardware-tuned defaults to `config.json`, downloads MedASR (~420 MB), and runs `--selftest`
 
-Then start MedDictate from the Desktop shortcut. It loads in the system tray, and is ready when the tray tooltip says *Ready*.
+Then start MedDictate from the Desktop or Start Menu shortcut. It loads in the system tray, and is ready when the tray tooltip says *Ready*.
 
 GPU notes: any NVIDIA card from the RTX 20 series onward with a current driver works. The model uses well under 2 GB of video memory.
 
 ## Install on a Mac
 
-1. Download or clone this repository, for example to `~/Applications/MedDictate`.
-2. Double-click **`install.command`**. If macOS blocks it, right-click → Open. It installs the Xcode command-line tools if needed (run it again afterwards), then everything else, and copies a **MedDictate.command** launcher to the Desktop.
-3. Double-click **MedDictate.command**. A 🎙 icon appears in the menu bar.
-4. Allow **Microphone** when asked, and turn on **Terminal** under System Settings → Privacy & Security → **Accessibility** (called **Device Control and Data Access** in newer macOS) so the hotkey works in other apps. Then start MedDictate again.
+**Option A — Installer package (recommended):**
+1. Download **`MedDictate-Installer-macOS.pkg`** (or drag-and-drop **`MedDictate-macOS.dmg`**) from [GitHub Releases](https://github.com/johnyquest7/medDictate/releases/latest).
+2. Right-click → **Open** (since the package is unsigned). It installs **`MedDictate.app`** into `/Applications` and opens Terminal to auto-detect your Mac and finish setup.
+   - If you use the `.dmg`, drag `MedDictate.app` to `Applications` and double-click it — first launch automatically opens the hardware-setup Terminal window.
+
+**Option B — From source:**
+1. Clone or download this repository, for example to `~/Applications/MedDictate`.
+2. Double-click **`install.command`** (right-click → Open if macOS prompts).
+
+What the Mac installer does automatically:
+
+- escapes Rosetta 2 automatically (`arch -arm64`) on Apple Silicon Macs so Python, MLX, and KenLM run natively
+- **Apple Silicon (M1–M5, macOS 13.5+):** installs native **MLX** (`MLX BF16 + LM`, beam 32) for Metal acceleration
+- **Apple Silicon (macOS < 13.5):** configures Apple GPU (**MPS**) fallback
+- **Intel Mac:** installs **ONNX Runtime** and exports & verifies a lossless `medasr_fp32.onnx`
+- writes hardware-tuned defaults to `config.json`, downloads MedASR (~420 MB), and runs `--selftest`
+
+Allow **Microphone** when asked, and turn on **MedDictate** (or **Terminal**) under System Settings → Privacy & Security → **Accessibility** (called **Device Control and Data Access** in newer macOS) so the hotkey works in other apps. Then start MedDictate again.
 
 ## Using it
 

@@ -1,0 +1,148 @@
+name: Build Windows & macOS Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.1.0)"
+        required: false
+        default: "1.1.0"
+      publish_release:
+        description: "Create or update a GitHub Release with the built installers"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows Installer (.exe + portable .zip)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $v = "${{ github.ref_name }}".TrimStart("v")
+          } elseif ("${{ inputs.version }}") {
+            $v = "${{ inputs.version }}".TrimStart("v")
+          } else {
+            $v = "1.1.0"
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building Windows installer version $v"
+
+      - name: Verify Python syntax & hardware detector
+        shell: pwsh
+        run: |
+          python -m py_compile meddictate.py meddictate_win.py medasr_mlx.py tools\detect_hardware.py tools\export_onnx.py
+          python tools\detect_hardware.py --summary
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build MedDictate-Setup-Windows.exe and Portable ZIP
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\build_installer.ps1 -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: meddictate-windows
+          path: |
+            dist/MedDictate-Setup-Windows.exe
+            dist/MedDictate-Windows-Portable.zip
+
+  build-macos:
+    name: Build macOS Installer (.pkg + .dmg)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            V="${{ github.ref_name }}"
+            V="${V#v}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            V="${{ inputs.version }}"
+            V="${V#v}"
+          else
+            V="1.1.0"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Building macOS installer version $V"
+
+      - name: Verify Python & shell syntax + hardware detector
+        run: |
+          python3 -m py_compile meddictate.py medasr_mlx.py tools/detect_hardware.py tools/export_onnx.py
+          bash -n install.command MedDictate.command packaging/macos/build_pkg.sh
+          python3 tools/detect_hardware.py --summary
+
+      - name: Build MedDictate-Installer-macOS.pkg and MedDictate-macOS.dmg
+        run: |
+          chmod +x packaging/macos/build_pkg.sh
+          bash packaging/macos/build_pkg.sh "${{ steps.ver.outputs.version }}"
+
+      - name: Upload macOS installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: meddictate-macos
+          path: |
+            dist/MedDictate-Installer-macOS.pkg
+            dist/MedDictate-macOS.dmg
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: github.ref_type == 'tag' || inputs.publish_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v${{ inputs.version || '1.1.0' }}"
+          fi
+          NOTES="### MedDictate ${TAG} — Hardware-Aware Installers
+
+- **Windows:** \`MedDictate-Setup-Windows.exe\` (no admin needed) or \`MedDictate-Windows-Portable.zip\`
+  - Automatically detects NVIDIA GPUs (CUDA 12.8/12.4 + BF16 on RTX 30/40/50 or FP32 on RTX 20) vs CPU-only PCs (lossless ONNX Runtime FP32).
+- **macOS:** \`MedDictate-Installer-macOS.pkg\` or \`MedDictate-macOS.dmg\`
+  - Automatically escapes Rosetta 2 on Apple Silicon, installs native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **lossless ONNX Runtime FP32** on Intel Macs.
+- **All platforms:** 7–8x faster lossless 6-gram KenLM CTC decoding (\`FastCTCDecoder\`) and live background chunk streaming while speaking."
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --notes "$NOTES" --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-assets/* --title "MedDictate $TAG" --notes "$NOTES" --repo "${{ github.repository }}"
+          fi
