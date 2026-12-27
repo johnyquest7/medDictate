@@ -241,15 +241,17 @@
           </div>
         </div>
 
-        <aside class="verify-box" aria-label="Security warnings and cryptographic verification">
-          <h3>Seeing a Windows SmartScreen or macOS security warning?</h3>
+        <aside class="verify-box" aria-label="Code signing, security warnings, and verification">
+          <h3>Code Signing &amp; Security Verification</h3>
           <p>
-            Because MedDictate is a free, unsigned open-source personal project built on public GitHub Actions without a paid commercial code-signing certificate, Windows Edge/SmartScreen and macOS Gatekeeper flag new downloads as an &ldquo;unrecognized / unidentified publisher.&rdquo;
+            <strong>Free code signing provided by <a href="https://signpath.io/" target="_blank" rel="noopener">SignPath.io</a>, certificate by <a href="https://signpath.org/" target="_blank" rel="noopener">SignPath Foundation</a>.</strong>
+            <em>(Application in progress — releases prior to activation are unsigned, so Windows SmartScreen and macOS Gatekeeper may show an &ldquo;unrecognized / unidentified publisher&rdquo; prompt.)</em>
           </p>
           <ul>
             <li><strong>Windows:</strong> Click <strong>Keep</strong> in your browser, then <strong>More info &rarr; Run anyway</strong> in SmartScreen (or use the Portable ZIP to inspect every script before running <code>install.bat</code>).</li>
             <li><strong>macOS:</strong> <strong>Right-click &rarr; Open</strong> (or <em>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</em>).</li>
-            <li><strong>Verify authenticity:</strong> Compare against <a href="https://github.com/johnyquest7/medDictate/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> or verify the cryptographic GitHub Actions SLSA build provenance attestation with <code>gh attestation verify MedDictate-Setup-Windows.exe -R johnyquest7/medDictate</code>.</li>
+            <li><strong>Verify authenticity:</strong> Compare against <a href="https://github.com/johnyquest7/medDictate/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>, verify SLSA build provenance with <code>gh attestation verify MedDictate-Setup-Windows.exe -R johnyquest7/medDictate</code>, or read our <a href="https://github.com/johnyquest7/medDictate/blob/main/CODE_SIGNING_POLICY.md" target="_blank" rel="noopener">Code Signing Policy</a>.</li>
+            <li><strong>Privacy:</strong> This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.</li>
           </ul>
         </aside>
 

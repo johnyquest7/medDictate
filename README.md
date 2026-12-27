@@ -194,7 +194,12 @@ By downloading, installing, copying, or using MedDictate or the bundled/download
 - **Notice of Modifications (ONNX Derivative):** `medasr_fp32.onnx` is a lossless FP32 ONNX conversion of Google MedASR prepared for MedDictate CPU inference with BatchNorm1d layers mathematically folded into depthwise Conv1d layers and verified for 100% token parity against PyTorch FP32. Google does not endorse this conversion or MedDictate.
 - **No Google Medical Advice / Warranty:** As stated in the HAI-DEF Terms of Use, HAI-DEF models and outputs are provided by Google "AS IS" without warranties, and Google is not furnishing medical advice or healthcare services.
 
-### 6. Third-Party Credits
+### 6. Code Signing & Privacy Policy
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(application in progress — see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md))*.
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+### 7. Third-Party Credits
 - **Speech & language models:** [Google MedASR](https://huggingface.co/google/medasr), governed by the [Health AI Developer Foundations Terms of Use](https://developers.google.com/health-ai-developer-foundations/terms).
 - **Language model decoding:** [kenlm](https://github.com/kpu/kenlm) (LGPL) and CTC beam search.
 
