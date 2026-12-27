@@ -132,17 +132,19 @@ jobs:
           else
             TAG="v${{ inputs.version || '1.1.0' }}"
           fi
-          NOTES="### MedDictate ${TAG} — Hardware-Aware Installers
+          cat <<EOF > release_notes.md
+          ### MedDictate ${TAG} — Hardware-Aware Installers
 
-- **Windows:** \`MedDictate-Setup-Windows.exe\` (no admin needed) or \`MedDictate-Windows-Portable.zip\`
-  - Automatically detects NVIDIA GPUs (CUDA 12.8/12.4 + BF16 on RTX 30/40/50 or FP32 on RTX 20) vs CPU-only PCs (lossless ONNX Runtime FP32).
-- **macOS:** \`MedDictate-Installer-macOS.pkg\` or \`MedDictate-macOS.dmg\`
-  - Automatically escapes Rosetta 2 on Apple Silicon, installs native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **lossless ONNX Runtime FP32** on Intel Macs.
-- **All platforms:** 7–8x faster lossless 6-gram KenLM CTC decoding (\`FastCTCDecoder\`) and live background chunk streaming while speaking."
+          - **Windows:** \`MedDictate-Setup-Windows.exe\` (no admin needed) or \`MedDictate-Windows-Portable.zip\`
+            - Automatically detects NVIDIA GPUs (CUDA 12.8/12.4 + BF16 on RTX 30/40/50 or FP32 on RTX 20) vs CPU-only PCs (lossless ONNX Runtime FP32).
+          - **macOS:** \`MedDictate-Installer-macOS.pkg\` or \`MedDictate-macOS.dmg\`
+            - Automatically escapes Rosetta 2 on Apple Silicon, installs native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **lossless ONNX Runtime FP32** on Intel Macs.
+          - **All platforms:** 7–8x faster lossless 6-gram KenLM CTC decoding (\`FastCTCDecoder\`) and live background chunk streaming while speaking.
+          EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
-            gh release edit "$TAG" --notes "$NOTES" --repo "${{ github.repository }}"
+            gh release edit "$TAG" --notes-file release_notes.md --repo "${{ github.repository }}"
           else
-            gh release create "$TAG" release-assets/* --title "MedDictate $TAG" --notes "$NOTES" --repo "${{ github.repository }}"
+            gh release create "$TAG" release-assets/* --title "MedDictate $TAG" --notes-file release_notes.md --repo "${{ github.repository }}"
           fi
