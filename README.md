@@ -4,25 +4,29 @@ Local medical dictation using Google's [MedASR](https://huggingface.co/google/me
 
 **Everything runs on your computer.** Audio and transcripts are never sent anywhere, and transcripts are not written to the log. After the first install the Windows app runs fully offline.
 
-> MedASR is not FDA-cleared. Proofread drug names, doses and dates before signing anything.
+> **IMPORTANT DISCLAIMER — PERSONAL PROJECT / NO WARRANTIES / NOT HIPAA-COMPLIANT:**
+> - **Not an official Google product or project:** MedDictate is an independent personal project and is **not** affiliated with, sponsored by, or endorsed by Google.
+> - **Not HIPAA-compliant & no guarantees:** We make **no claim** that MedDictate is HIPAA-compliant, FDA-cleared, or suitable/safe for clinical, medical, or any other use. It is provided **"AS IS"** with **no warranties or guarantees of any kind**.
+> - **Sole user responsibility:** You are solely responsible for verifying all outputs and ensuring your use complies with all applicable local laws, institutional policies, and regulatory guidelines. The author and contributors assume **no obligation or liability** for your use of this software.
+> - See the full **[Disclaimer, Liability, HIPAA & Google HAI-DEF Terms](#disclaimer-liability-hipaa--google-hai-def-terms)** section below before downloading or using MedDictate.
 
 | Platform | Hotkey | Auto-Selected Acceleration | Lossless Optimizations |
 |---|---|---|---|
 | Windows + NVIDIA RTX 30/40/50 | Right Ctrl | CUDA (`cu128`/`cu124`) **BF16** + 6-gram LM (beam 32) | BN folding, `FastCTCDecoder`, live chunk streaming |
 | Windows + NVIDIA RTX 20 | Right Ctrl | CUDA (`cu128`) **FP32** + 6-gram LM (beam 32) | BN folding, `FastCTCDecoder`, live chunk streaming |
-| Windows, no NVIDIA GPU | Right Ctrl | **ONNX Runtime FP32** CPU + 6-gram LM | Auto-exported lossless ONNX, `FastCTCDecoder`, live streaming |
+| Windows, no NVIDIA GPU | Right Ctrl | **ONNX Runtime FP32** CPU + 6-gram LM | Pre-exported lossless ONNX, `FastCTCDecoder`, live streaming |
 | Mac (Apple Silicon, macOS 13.5+) | Right Option | Native **MLX BF16** (Metal) + 6-gram LM (beam 32) | Zero-transpose NLC Metal kernels, Rosetta escape, live streaming |
-| Mac (Intel) | Right Option | **ONNX Runtime FP32** CPU + 6-gram LM | Auto-exported lossless ONNX, `FastCTCDecoder`, live streaming |
+| Mac (Intel) | Right Option | **ONNX Runtime FP32** CPU + 6-gram LM | Pre-exported lossless ONNX, `FastCTCDecoder`, live streaming |
 
 The installer detects your exact hardware automatically (`tools/detect_hardware.py`) and configures the fastest lossless stack with zero accuracy compromise.
 
 ---
 
-## License & Privacy (no Hugging Face account needed)
+## License & Setup (no Hugging Face account needed)
 
-- **No account or API token required:** Accept Google's [Health AI Developer Foundations Terms of Use](https://developers.google.com/health-ai-developer-foundations/terms) directly inside the Windows or macOS installer wizard.
+- **No account or API token required:** Accept the license agreement (incorporating Google's [Health AI Developer Foundations Terms of Use](https://developers.google.com/health-ai-developer-foundations/terms)) directly inside the Windows or macOS installer wizard.
 - Verified model assets (including the pre-exported lossless `medasr_fp32.onnx` for CPU machines) download automatically from GitHub Releases (`models-v1`) with SHA-256 verification into `models/medasr/`.
-- **100% offline after setup:** Audio, transcripts, and model loading never leave your computer.
+- **Runs locally after setup:** Audio and transcripts are processed locally on your machine, though local processing alone does **not** make this software HIPAA-compliant or suitable for regulated clinical workflows.
 
 ## Install on Windows 10/11
 
@@ -64,8 +68,8 @@ What the Mac installer does automatically:
 - escapes Rosetta 2 automatically (`arch -arm64`) on Apple Silicon Macs so Python, MLX, and KenLM run natively
 - **Apple Silicon (M1–M5, macOS 13.5+):** installs native **MLX** (`MLX BF16 + LM`, beam 32) for Metal acceleration
 - **Apple Silicon (macOS < 13.5):** configures Apple GPU (**MPS**) fallback
-- **Intel Mac:** installs **ONNX Runtime** and exports & verifies a lossless `medasr_fp32.onnx`
-- writes hardware-tuned defaults to `config.json`, downloads MedASR (~420 MB), and runs `--selftest`
+- **Intel Mac:** installs **ONNX Runtime** and downloads the pre-exported, parity-verified lossless `medasr_fp32.onnx` directly
+- writes hardware-tuned defaults to `config.json`, downloads SHA-256-verified models (~820 MB total, one-time), and runs an offline `--selftest`
 
 Allow **Microphone** when asked, and turn on **MedDictate** (or **Terminal**) under System Settings → Privacy & Security → **Accessibility** (called **Device Control and Data Access** in newer macOS) so the hotkey works in other apps. Then start MedDictate again.
 
@@ -132,9 +136,9 @@ Pull or download the new files over the old folder, then run the installer again
 ## Troubleshooting
 
 - **Check the install:** `.venv\Scripts\python.exe meddictate.py --selftest` (Mac: `.venv/bin/python meddictate.py --selftest`). The first line says the mode, e.g. `CUDA BF16 + LM`, `MLX BF16 + LM`, `CPU ONNX-FP32 + LM` or `MPS BF16 + LM`, and the result is saved to `selftest.txt`.
-- **Export ONNX manually (CPU-only PCs):** `.venv\Scripts\python.exe meddictate.py --export-onnx` builds and verifies `medasr_fp32.onnx` (~20–25% faster CPU inference, 0% accuracy loss). `install.bat` runs this automatically on PCs without an NVIDIA GPU.
-- **Log:** `meddictate.log` in the MedDictate folder.
-- **Only "CPU" on a GPU PC:** update the NVIDIA driver, then run `install.bat` again.
+- **Export ONNX manually (optional):** `.venv\Scripts\python.exe meddictate.py --export-onnx` builds and verifies `medasr_fp32.onnx` from `model.safetensors` (~20–25% faster CPU inference, 0% accuracy loss). CPU installs automatically download the pre-exported, SHA-256-verified `medasr_fp32.onnx`.
+- **Logs:** `install.log` (setup log) and `meddictate.log` (runtime log) in the MedDictate folder.
+- **Only "CPU" on a GPU PC:** update the NVIDIA driver, then run **Re-run Hardware Setup** (or `install.bat`) again.
 - **No "+ LM":** kenlm didn't load. On Windows, install the Microsoft Visual C++ runtime (`winget install Microsoft.VCRedist.2015+.x64`) and run the installer again.
 - **Hotkey does nothing in an app run as administrator:** Windows blocks input from normal apps into elevated ones.
 
@@ -147,16 +151,49 @@ The wheel in `windows/wheels` is for Python 3.12 (64-bit), which the installer a
 | File | Purpose |
 |---|---|
 | `meddictate.py` | Shared engine (model, fast CTC+LM decoder, background chunk streaming, cleanup, word fixes) and the Mac menu-bar app |
-| `medasr_mlx.py` | Native Apple Silicon MLX backend (loads official `google/medasr` weights directly in BF16) |
+| `medasr_mlx.py` | Native Apple Silicon MLX backend (loads Google MedASR weights directly in BF16) |
 | `meddictate_win.py` | Windows tray app (hotkey, warm microphone, indicator, insert at cursor) |
-| `install.bat` / `install.ps1` | Windows installer (CUDA, or CPU + lossless ONNX Runtime export) |
-| `install.command` / `MedDictate.command` | Mac installer (MLX on Apple Silicon) and launcher |
+| `install.bat` / `install.ps1` | Windows installer (CUDA, or CPU + pre-exported lossless ONNX Runtime) |
+| `install.command` / `MedDictate.command` | Mac installer (MLX on Apple Silicon, ONNX on Intel) and launcher |
 | `requirements-*.txt` | Package lists (PyTorch on Windows is chosen by the installer) |
 | `windows/wheels/` | Prebuilt kenlm wheel for Windows, Python 3.12 |
-| `packaging/` | Windows Inno Setup `.exe` builder (`packaging/windows/`) and macOS `.app`/`.pkg`/`.dmg` builder (`packaging/macos/`) |
-| `tools/` | `detect_hardware.py` (auto-tuning), `export_onnx.py` (CPU ONNX exporter), and Windows kenlm build helper |
+| `packaging/` | Windows Inno Setup `.exe` builder (`packaging/windows/`), macOS `.app`/`.pkg`/`.dmg` builder (`packaging/macos/`), and legal notices (`packaging/legal/`) |
+| `tools/` | `detect_hardware.py` (auto-tuning), `download_models.py` (SHA-256 verified downloader), `export_onnx.py` (CPU ONNX exporter), and Windows kenlm build helper |
 | `icon.ico`, `icon.png` | App icon |
 
-## Credits
+---
 
-Speech model and language model: [Google MedASR](https://huggingface.co/google/medasr), used under its Health AI Developer Foundations terms. Decoding uses [kenlm](https://github.com/kpu/kenlm) (LGPL) with a fast CTC beam search matching Google's MedASR notebook.
+## Disclaimer, Liability, HIPAA & Google HAI-DEF Terms
+
+### 1. Independent Personal Project (Not an Official Google Product)
+MedDictate is an **independent personal project**. It is **not** an official Google product or project, and is **not** affiliated with, sponsored by, maintained by, or endorsed by Google LLC or its affiliates.
+
+### 2. No HIPAA Compliance Claim & Not Certified for Any Regulated Use
+- **No HIPAA claim:** We do **not** claim, represent, or certify that MedDictate is **HIPAA-compliant**, HITECH-compliant, GDPR-compliant, FDA-cleared, CE-marked, or compliant with any healthcare privacy, security, or medical-device regulation. No Business Associate Agreement (BAA) is provided.
+- **Not a medical device:** Neither MedDictate nor Google MedASR is a certified medical device, nor intended for autonomous diagnosis, treatment, or unsupervised clinical decision-making.
+
+### 3. No Warranties, No Guarantees, and No Obligations
+- **Provided "AS IS":** This software, its installers, and any associated model conversions are provided **"AS IS" and "AS AVAILABLE"**, without warranty or guarantee of any kind—express, implied, or statutory—including without limitation any warranty of accuracy, completeness, reliability, availability, security, merchantability, fitness for a particular purpose, or suitability for **any** kind of use (clinical, medical, personal, research, or commercial).
+- **No support or maintenance obligation:** Because this is a personal project, the author and contributors assume **no obligation** to maintain, support, update, secure, or audit this software, and carry **no liability or responsibility** for any direct, indirect, incidental, consequential, clinical, regulatory, or other damages or claims arising from its installation or use.
+
+### 4. Sole User Responsibility
+You are **solely responsible** for:
+- Determining whether installing or using this software is permitted and appropriate under your **local laws, national/regional regulations, professional standards, and institutional/employer IT and compliance policies**.
+- Independently reviewing, verifying, and proofreading **every transcript** (including drug names, dosages, patient identifiers, dates, and clinical findings) before relying on it or entering it into any record.
+- Securing your own device, operating system, clipboard, storage, and environment.
+
+### 5. Google Health AI Developer Foundations (HAI-DEF) Terms of Use
+MedDictate downloads and runs **Google MedASR** (`google/medasr`) and/or its lossless FP32 ONNX Model Derivative (`medasr_fp32.onnx`).
+
+> **Required Notice:** HAI-DEF is provided under and subject to the Health AI Developer Foundations Terms of Use found at <https://developers.google.com/health-ai-developer-foundations/terms>.
+
+By downloading, installing, copying, or using MedDictate or the bundled/downloaded MedASR models or derivatives, you agree to be bound by the **Google Health AI Developer Foundations Terms of Use**, including:
+- **Section 3.2 (Use Restrictions) & Prohibited Use Policy:** You must comply with all Use Restrictions in Section 3.2 of the HAI-DEF Terms of Use and the Health AI Developer Foundations Prohibited Use Policy at <https://developers.google.com/health-ai-developer-foundations/prohibited-use-policy>.
+- **Redistribution (Section 3.1):** If you redistribute the MedASR weights or any Model Derivatives, you must pass through the Section 3.2 use restrictions as enforceable terms, include the required `Notice` file (`packaging/legal/HAI_DEF_NOTICE.txt`), and prominently note any modifications.
+- **Notice of Modifications (ONNX Derivative):** `medasr_fp32.onnx` is a lossless FP32 ONNX conversion of Google MedASR prepared for MedDictate CPU inference with BatchNorm1d layers mathematically folded into depthwise Conv1d layers and verified for 100% token parity against PyTorch FP32. Google does not endorse this conversion or MedDictate.
+- **No Google Medical Advice / Warranty:** As stated in the HAI-DEF Terms of Use, HAI-DEF models and outputs are provided by Google "AS IS" without warranties, and Google is not furnishing medical advice or healthcare services.
+
+### 6. Third-Party Credits
+- **Speech & language models:** [Google MedASR](https://huggingface.co/google/medasr), governed by the [Health AI Developer Foundations Terms of Use](https://developers.google.com/health-ai-developer-foundations/terms).
+- **Language model decoding:** [kenlm](https://github.com/kpu/kenlm) (LGPL) and CTC beam search.
+
