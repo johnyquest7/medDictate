@@ -19,6 +19,7 @@ AppSupportURL=https://github.com/johnyquest7/medDictate/issues
 DefaultDirName={localappdata}\MedDictate
 DefaultGroupName=MedDictate
 AllowNoIcons=yes
+LicenseFile=..\legal\INSTALLER_LICENSE.txt
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
@@ -50,7 +51,10 @@ Source: "..\..\install.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\icon.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\legal\HAI_DEF_NOTICE.txt"; DestDir: "{app}"; DestName: "Notice"; Flags: ignoreversion
+Source: "..\legal\INSTALLER_LICENSE.txt"; DestDir: "{app}"; DestName: "LICENSE_HAI_DEF.txt"; Flags: ignoreversion
 Source: "..\..\tools\detect_hardware.py"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\..\tools\download_models.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\tools\export_onnx.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\tools\check_hf_access.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\tools\build_kenlm_windows.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
@@ -59,18 +63,19 @@ Source: "..\..\windows\wheels\*"; DestDir: "{app}\windows\wheels"; Flags: ignore
 
 [Icons]
 Name: "{group}\MedDictate"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Comment: "MedDictate - local medical dictation"
-Name: "{group}\Re-run Hardware Setup"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Reconfigure -PauseOnExit"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"
+Name: "{group}\Re-run Hardware Setup"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Reconfigure -AcceptTerms -PauseOnExit"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"
 Name: "{group}\Uninstall MedDictate"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\MedDictate"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Comment: "MedDictate - local medical dictation"; Tasks: desktopicon
 Name: "{userstartup}\MedDictate"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Tasks: autostart
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -PauseOnExit"; WorkingDir: "{app}"; StatusMsg: "Detecting hardware and configuring MedDictate (CUDA GPU or ONNX FP32 CPU)..."; Tasks: not forcecpu; Flags: waituntilterminated
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Cpu -PauseOnExit"; WorkingDir: "{app}"; StatusMsg: "Configuring MedDictate for CPU + lossless ONNX Runtime..."; Tasks: forcecpu; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -AcceptTerms -PauseOnExit"; WorkingDir: "{app}"; StatusMsg: "Detecting hardware and configuring MedDictate (CUDA GPU or ONNX FP32 CPU)..."; Tasks: not forcecpu; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install.ps1"" -NoShortcuts -Cpu -AcceptTerms -PauseOnExit"; WorkingDir: "{app}"; StatusMsg: "Configuring MedDictate for CPU + lossless ONNX Runtime..."; Tasks: forcecpu; Flags: waituntilterminated
 Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\meddictate_win.py"""; WorkingDir: "{app}"; Description: "Launch MedDictate now"; Flags: nowait postinstall skipifsilent unchecked
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"
+Type: filesandordirs; Name: "{app}\models"
 Type: filesandordirs; Name: "{app}\__pycache__"
 Type: files; Name: "{app}\medasr_fp32.onnx"
 Type: files; Name: "{app}\medasr_fp32.onnx.tmp"

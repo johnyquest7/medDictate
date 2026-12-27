@@ -1,0 +1,8 @@
+HAI-DEF is provided under and subject to the Health AI Developer Foundations Terms of Use found at https://developers.google.com/health-ai-developer-foundations/terms
+
+Original Model: Google MedASR (google/medasr)
+Use Restrictions: Access, use, and redistribution of Google MedASR and any Model Derivatives (including the pre-exported lossless FP32 ONNX model medasr_fp32.onnx) are governed by the Health AI Developer Foundations Terms of Use, including the Use Restrictions in Section 3.2 and the Prohibited Use Policy at https://developers.google.com/health-ai-developer-foundations/prohibited-use-policy.
+
+Modifications (ONNX Derivative):
+- medasr_fp32.onnx is a lossless FP32 ONNX conversion of Google MedASR prepared for MedDictate CPU inference with BatchNorm1d layers mathematically folded into depthwise Conv1d layers and verified for 100% token parity against PyTorch FP32.
+- Google does not endorse this conversion or MedDictate.

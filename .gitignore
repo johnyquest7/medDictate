@@ -9,6 +9,7 @@ selftest.txt
 *.onnx
 *.onnx.tmp
 *.onnx.data
+models/
 build/
 dist/
 .DS_Store

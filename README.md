@@ -18,20 +18,17 @@ The installer detects your exact hardware automatically (`tools/detect_hardware.
 
 ---
 
-## Before you install (all platforms)
+## License & Privacy (no Hugging Face account needed)
 
-MedASR is a gated model, so you need a free Hugging Face account:
-
-1. Sign in at <https://huggingface.co> and click **Agree** on <https://huggingface.co/google/medasr>.
-2. Create a **Read** token at <https://huggingface.co/settings/tokens>.
-
-The installer asks for the token only if this computer isn't signed in yet. Paste it yourself; it is saved only in your user profile and never in this folder.
+- **No account or API token required:** Accept Google's [Health AI Developer Foundations Terms of Use](https://developers.google.com/health-ai-developer-foundations/terms) directly inside the Windows or macOS installer wizard.
+- Verified model assets (including the pre-exported lossless `medasr_fp32.onnx` for CPU machines) download automatically from GitHub Releases (`models-v1`) with SHA-256 verification into `models/medasr/`.
+- **100% offline after setup:** Audio, transcripts, and model loading never leave your computer.
 
 ## Install on Windows 10/11
 
 **Option A — Installer package (recommended):**
 1. Download **`MedDictate-Setup-Windows.exe`** from [GitHub Releases](https://github.com/johnyquest7/medDictate/releases/latest) (no admin privileges required; installs to `%LocalAppData%\MedDictate`).
-2. Run the setup wizard. It adds Desktop / Start Menu shortcuts, optional Start-with-Windows, and a clean Add/Remove Programs uninstaller, then automatically detects your hardware and finishes setup.
+2. Run the setup wizard, accept the license agreement, and pick your shortcuts. It automatically detects your hardware, downloads the verified models for your PC, runs an offline self-test, and leaves a full log in `install.log`.
 
 **Option B — From source / portable ZIP:**
 1. Download `MedDictate-Windows-Portable.zip` from Releases (or `git clone`) to a folder such as `C:\Users\<you>\MedDictate`.
@@ -43,9 +40,9 @@ What the Windows installer does automatically:
 - inspects your GPU (`nvidia-smi` compute capability, VRAM, and driver version):
   - **NVIDIA Ampere+ (RTX 30/40/50):** installs CUDA PyTorch (`cu128`/`cu124`) and enables lossless **BF16** + beam 32
   - **NVIDIA Turing (RTX 20):** installs CUDA PyTorch (`cu128`) and uses lossless **FP32** + beam 32
-  - **No NVIDIA GPU (or `install.bat -Cpu`):** installs CPU PyTorch + **ONNX Runtime** and exports & parity-verifies a lossless `medasr_fp32.onnx` (~20–25% faster CPU inference)
+  - **No NVIDIA GPU (or `install.bat -Cpu`):** installs CPU PyTorch + **ONNX Runtime** and downloads the pre-exported, parity-verified lossless `medasr_fp32.onnx` directly (~20–25% faster CPU inference, no local export wait)
 - installs Transformers 5.x, audio/tray packages, and **kenlm** from the prebuilt wheel in `windows/wheels`
-- writes hardware-tuned defaults to `config.json`, downloads MedASR (~420 MB), and runs `--selftest`
+- writes hardware-tuned defaults to `config.json`, downloads SHA-256-verified models (~820 MB total, one-time), and runs an offline `--selftest`
 
 Then start MedDictate from the Desktop or Start Menu shortcut. It loads in the system tray, and is ready when the tray tooltip says *Ready*.
 

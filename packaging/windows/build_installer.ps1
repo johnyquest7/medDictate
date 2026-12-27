@@ -19,6 +19,8 @@ $RootFiles = @(
     "icon.ico", "icon.png", "README.md"
 )
 foreach ($f in $RootFiles) { Copy-Item (Join-Path $Repo $f) $Stage -Force }
+Copy-Item (Join-Path $Repo "packaging\legal\HAI_DEF_NOTICE.txt") (Join-Path $Stage "Notice") -Force
+Copy-Item (Join-Path $Repo "packaging\legal\INSTALLER_LICENSE.txt") (Join-Path $Stage "LICENSE_HAI_DEF.txt") -Force
 Copy-Item (Join-Path $Repo "tools\*") "$Stage\tools" -Force
 Copy-Item (Join-Path $Repo "windows\wheels\*") "$Stage\windows\wheels" -Force
 

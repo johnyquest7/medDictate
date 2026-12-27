@@ -1,0 +1,79 @@
+name: Publish MedASR Model Assets (models-v1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag for model assets"
+        required: false
+        default: "models-v1"
+      source_base_url:
+        description: "Public source mirror URL"
+        required: false
+        default: "https://huggingface.co/Johnyquest7/medasr-meddictate/resolve/main"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-models:
+    name: Mirror Verified Model Assets to GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download & SHA-256 verify model assets from public mirror
+        run: |
+          mkdir -p model-assets
+          BASE="${{ inputs.source_base_url || 'https://huggingface.co/Johnyquest7/medasr-meddictate/resolve/main' }}"
+          for f in SHA256SUMS.json Notice medasr-common-v1.zip medasr_fp32.onnx model.safetensors lm_6.kenlm.gz; do
+            echo "==> Fetching $f"
+            curl -fL --retry 3 --retry-delay 3 "$BASE/$f" -o "model-assets/$f"
+          done
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          d = Path("model-assets")
+          manifest = json.loads((d / "SHA256SUMS.json").read_text())
+          for name, meta in manifest["assets"].items():
+              p = d / name
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              assert p.stat().st_size == meta["size"], f"{name}: size mismatch"
+              assert h.hexdigest() == meta["sha256"], f"{name}: sha256 mismatch"
+              print(f"Verified {name} ({meta['size']/1e6:.1f} MB) OK")
+          PY
+          ls -lh model-assets
+
+      - name: Publish GitHub Release (models-v1)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag || 'models-v1' }}"
+          cat <<'EOF' > model_release_notes.md
+          ### MedDictate Model Assets (`models-v1`)
+
+          Pre-packaged Google MedASR model assets downloaded automatically by the MedDictate Windows and macOS installers (no Hugging Face account or token required):
+
+          - **`medasr-common-v1.zip`** (1.2 MB) — Tokenizer, feature extractor configs, sample clip, and required HAI-DEF `Notice` / license.
+          - **`medasr_fp32.onnx`** (403 MB) — Lossless FP32 ONNX conversion with all 17 BatchNorm1d layers mathematically folded into depthwise Conv1d (verified 100% token agreement against PyTorch FP32) for fast CPU inference on Windows CPU and Intel Macs.
+          - **`model.safetensors`** (402 MB) — Official Google MedASR weights for NVIDIA CUDA (BF16/FP32) and Apple Silicon MLX (BF16) / MPS.
+          - **`lm_6.kenlm.gz`** (415 MB) — Compressed 6-gram medical KenLM language model.
+          - **`SHA256SUMS.json`** & **`Notice`** — SHA-256 verification manifest and Google HAI-DEF notice.
+
+          > **License Notice:** HAI-DEF is provided under and subject to the [Health AI Developer Foundations Terms of Use](https://developers.google.com/health-ai-developer-foundations/terms), including Section 3.2 Use Restrictions and the [Prohibited Use Policy](https://developers.google.com/health-ai-developer-foundations/prohibited-use-policy). Google does not endorse this ONNX conversion or MedDictate.
+          EOF
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" model-assets/* --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --notes-file model_release_notes.md --latest=false --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" model-assets/* \
+              --title "MedDictate Models ($TAG)" \
+              --notes-file model_release_notes.md \
+              --latest=false \
+              --repo "${{ github.repository }}"
+          fi

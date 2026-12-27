@@ -5,9 +5,10 @@
 #   -Reconfigure  refresh hardware settings in existing config.json
 #   -NoShortcuts  skip Desktop/Start menu shortcuts (used by MedDictate-Setup-Windows.exe)
 #   -PauseOnExit  keep window open at the end so the user can review the summary (used by Setup .exe)
-param([switch]$Cpu, [switch]$Reconfigure, [switch]$NoShortcuts, [switch]$PauseOnExit)
+#   -AcceptTerms  mark Google HAI-DEF terms as already accepted in the Setup wizard
+param([switch]$Cpu, [switch]$Reconfigure, [switch]$NoShortcuts, [switch]$PauseOnExit, [switch]$AcceptTerms)
 
-# Use Continue so native stderr output (uv progress, HF notices) never triggers false
+# Use Continue so native stderr output (uv progress, notices) never triggers false
 # NativeCommandError crashes in Windows PowerShell 5.1; critical steps check $LASTEXITCODE.
 $ErrorActionPreference = "Continue"
 $env:HF_HUB_DISABLE_SYMLINKS_WARNING = "1"
@@ -49,6 +50,25 @@ Start-InstallLog
 $ExitCode = 0
 
 try {
+    # ---------------------------------------------------------------- License acceptance (HAI-DEF)
+    $termsStamp = Join-Path $App "models\medasr\.terms_accepted"
+    if (-not $AcceptTerms -and -not (Test-Path $termsStamp) -and -not $env:CI) {
+        Write-Host @"
+
+Google MedASR License Notice:
+  MedDictate downloads Google MedASR (or its lossless FP32 ONNX derivative),
+  governed by the Health AI Developer Foundations Terms of Use (Section 3.2):
+    https://developers.google.com/health-ai-developer-foundations/terms
+  MedDictate is not a certified medical device; review all transcripts before clinical use.
+"@ -ForegroundColor Yellow
+        $ans = Read-Host "Do you accept the Google HAI-DEF Terms of Use? [Y/n]"
+        if ($ans -and $ans.Trim().ToLower() -notin @("y", "yes")) {
+            throw "Installation cancelled (license terms not accepted)."
+        }
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $App "models\medasr") | Out-Null
+    Set-Content -Path $termsStamp -Value "Accepted $(Get-Date -Format o)" -Encoding UTF8
+
     # ---------------------------------------------------------------- uv + Python 3.12
     $uv = (Get-Command uv -ErrorAction SilentlyContinue).Source
     if (-not $uv) { $uv = "$env:USERPROFILE\.local\bin\uv.exe" }
@@ -96,7 +116,7 @@ try {
 
     if ($rec.install_onnx) {
         Say "Installing ONNX Runtime (lossless FP32 CPU acceleration)"
-        & $uv pip install onnxruntime onnx onnxscript
+        & $uv pip install onnxruntime
         if ($LASTEXITCODE -ne 0) {
             Write-Host "ONNX Runtime install skipped; MedDictate will use PyTorch CPU." -ForegroundColor Yellow
         }
@@ -123,63 +143,20 @@ try {
     if ($Reconfigure) { $cfgArgs += "--reconfigure" }
     & $py @cfgArgs | Out-Null
 
-    # ---------------------------------------------------------------- Hugging Face access (MedASR is gated)
-    Say "Checking Hugging Face access to google/medasr"
-    $hfReady = $false
-    for ($attempt = 1; $attempt -le 5; $attempt++) {
-        $hfStatus = (& $py "$App\tools\check_hf_access.py" 2>&1) -join "`n"
-        $hfCode = $LASTEXITCODE
-        if ($hfCode -eq 0) {
-            Write-Host "    Hugging Face access verified ($hfStatus)." -ForegroundColor Green
-            $hfReady = $true
-            break
-        } elseif ($hfCode -eq 10) {
-            Write-Host @"
-
-MedASR is a gated Google model on Hugging Face. Before continuing:
-  1. Sign in at https://huggingface.co and click "Agree and access repository" at:
-       https://huggingface.co/google/medasr
-  2. Log in below (either via browser OAuth, or paste a READ token from
-       https://huggingface.co/settings/tokens )
-"@ -ForegroundColor Yellow
-            # Pause transcript while logging in so tokens are never written to install.log
-            Stop-InstallLog
-            & "$App\.venv\Scripts\hf.exe" auth login
-            Start-InstallLog -Append
-        } elseif ($hfCode -eq 11) {
-            Write-Host @"
-
-You are logged in to Hugging Face ($hfStatus), but you have not yet accepted
-Google's terms for MedASR.
-  1. Open:  https://huggingface.co/google/medasr
-  2. Click "Agree and access repository" (instant approval).
-"@ -ForegroundColor Yellow
-            $ans = Read-Host "Press Enter after accepting the terms (or type 'login' to switch accounts, 'q' to cancel)"
-            if ($ans -eq "q") { throw "Cancelled before accepting google/medasr terms." }
-            if ($ans -eq "login") {
-                Stop-InstallLog
-                & "$App\.venv\Scripts\hf.exe" auth login
-                Start-InstallLog -Append
-            }
-        } else {
-            throw "Could not check Hugging Face access: $hfStatus"
-        }
+    # ---------------------------------------------------------------- Download verified model assets (no HF login)
+    $modelProfile = $rec.backend
+    if ($modelProfile -eq "onnx-cpu") {
+        & $py -c "import onnxruntime" 2>$null
+        if ($LASTEXITCODE -ne 0) { $modelProfile = "cpu" }
     }
-    if (-not $hfReady) {
-        throw "Still no access to google/medasr. Accept the terms at https://huggingface.co/google/medasr and run 'Re-run Hardware Setup' from the Start Menu."
-    }
+    Say "Downloading verified MedASR model assets ($modelProfile - no Hugging Face login required)"
+    & $py "$App\tools\download_models.py" --profile $modelProfile
+    if ($LASTEXITCODE -ne 0) { throw "Model download failed. Check your internet connection and re-run setup." }
 
-    # ---------------------------------------------------------------- CPU ONNX export (lossless FP32)
-    if ($rec.export_onnx) {
-        Say "Exporting lossless FP32 ONNX model for faster CPU inference (one-time)"
-        & $py "$App\meddictate.py" --export-onnx
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "ONNX export skipped; MedDictate will use PyTorch CPU. (Details in meddictate.log)" -ForegroundColor Yellow
-        }
-    }
-
-    # ---------------------------------------------------------------- self-test (downloads the model once)
-    Say "Self-test: downloading MedASR (~420 MB, first time only) and transcribing Google's sample"
+    # ---------------------------------------------------------------- Offline self-test
+    Say "Self-test: verifying 100% offline transcription on Google's medical sample"
+    $env:HF_HUB_OFFLINE = "1"
+    $env:TRANSFORMERS_OFFLINE = "1"
     & $py "$App\meddictate.py" --selftest
     if ($LASTEXITCODE -ne 0) { throw "Self-test failed. See $App\meddictate.log and $LogFile" }
 

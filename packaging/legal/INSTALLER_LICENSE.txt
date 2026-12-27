@@ -1,0 +1,46 @@
+MEDDICTATE & GOOGLE HEALTH AI DEVELOPER FOUNDATIONS (HAI-DEF) LICENSE AGREEMENT
+
+IMPORTANT — PLEASE READ CAREFULLY BEFORE INSTALLING OR USING MEDDICTATE.
+
+By installing, copying, or using MedDictate and its bundled/downloaded Google MedASR
+model weights or ONNX derivative ("Model Derivatives"), you agree to the following terms:
+
+1. MEDDICTATE SOFTWARE
+   MedDictate application source code is provided as-is for local, offline medical
+   dictation. Audio is processed locally on your device and is not transmitted to any
+   external server by MedDictate.
+
+2. GOOGLE HEALTH AI DEVELOPER FOUNDATIONS (HAI-DEF) TERMS OF USE
+   MedDictate downloads and runs Google MedASR (and/or its lossless FP32 ONNX Model
+   Derivative, medasr_fp32.onnx).
+
+   HAI-DEF is provided under and subject to the Health AI Developer Foundations Terms of
+   Use found at:
+       https://developers.google.com/health-ai-developer-foundations/terms
+
+   By accepting this agreement, you acknowledge and agree that Google MedASR and any
+   Model Derivatives are subject to the Use Restrictions in Section 3.2 of the Health AI
+   Developer Foundations Terms of Use, including the Health AI Developer Foundations
+   Prohibited Use Policy found at:
+       https://developers.google.com/health-ai-developer-foundations/prohibited-use-policy
+
+   Key Use Restrictions (Section 3.2 summary — full binding terms at the URLs above):
+   - You must not use HAI-DEF or Model Derivatives for any restricted use described in
+     the Health AI Developer Foundations Prohibited Use Policy.
+   - You must not violate applicable laws or regulations, including applicable healthcare,
+     privacy, and medical device regulations.
+   - If you redistribute HAI-DEF or Model Derivatives, you must pass through the Section
+     3.2 use restrictions and include the required Notice file.
+
+3. CLINICAL & MEDICAL DISCLAIMER
+   MedDictate and Google MedASR are NOT certified medical devices and are provided "AS IS"
+   without warranty of any kind. Neither Google nor MedDictate provides medical advice or
+   healthcare services. Clinicians and users are solely responsible for reviewing,
+   verifying, and approving all dictated transcripts before clinical use or entry into
+   any medical record.
+
+4. NOTICE OF MODIFICATIONS (ONNX DERIVATIVE)
+   On CPU-only systems, MedDictate downloads medasr_fp32.onnx, a lossless FP32 ONNX
+   conversion of Google MedASR with BatchNorm1d layers mathematically folded into
+   depthwise Conv1d layers for faster CPU inference (verified for 100% token agreement
+   against PyTorch FP32). Google does not endorse this conversion or MedDictate.

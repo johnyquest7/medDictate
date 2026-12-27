@@ -43,7 +43,7 @@ jobs:
       - name: Verify Python & PowerShell syntax + hardware detector
         shell: pwsh
         run: |
-          python -m py_compile meddictate.py meddictate_win.py medasr_mlx.py tools\detect_hardware.py tools\export_onnx.py tools\check_hf_access.py
+          python -m py_compile meddictate.py meddictate_win.py medasr_mlx.py tools\detect_hardware.py tools\download_models.py tools\export_onnx.py tools\check_hf_access.py
           $errs = $null
           [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errs) | Out-Null
           if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Error $_ }; exit 1 }
@@ -87,14 +87,14 @@ jobs:
             V="${{ inputs.version }}"
             V="${V#v}"
           else
-            V="1.1.0"
+            V="1.2.0"
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "Building macOS installer version $V"
 
       - name: Verify Python & shell syntax + hardware detector
         run: |
-          python3 -m py_compile meddictate.py medasr_mlx.py tools/detect_hardware.py tools/export_onnx.py tools/check_hf_access.py
+          python3 -m py_compile meddictate.py medasr_mlx.py tools/detect_hardware.py tools/download_models.py tools/export_onnx.py tools/check_hf_access.py
           bash -n install.command MedDictate.command packaging/macos/build_pkg.sh
           python3 tools/detect_hardware.py --summary
 
@@ -133,15 +133,16 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${{ github.ref_name }}"
           else
-            TAG="v${{ inputs.version || '1.1.0' }}"
+            TAG="v${{ inputs.version || '1.2.0' }}"
           fi
           cat <<EOF > release_notes.md
-          ### MedDictate ${TAG} — Hardware-Aware Installers
+          ### MedDictate ${TAG} — Seamless Zero-Login Installers (Windows & macOS)
 
+          - **No Hugging Face account or token required:** Accept Google's Health AI Developer Foundations Terms directly in the native installer wizard; verified model assets (including pre-exported lossless \`medasr_fp32.onnx\`) download automatically from GitHub Releases (\`models-v1\`) with SHA-256 verification and run 100% offline thereafter.
           - **Windows:** \`MedDictate-Setup-Windows.exe\` (no admin needed) or \`MedDictate-Windows-Portable.zip\`
-            - Automatically detects NVIDIA GPUs (CUDA 12.8/12.4 + BF16 on RTX 30/40/50 or FP32 on RTX 20) vs CPU-only PCs (lossless ONNX Runtime FP32).
+            - Automatically detects NVIDIA GPUs (CUDA 12.8/12.4 + BF16 on RTX 30/40/50 or FP32 on RTX 20) vs CPU-only PCs (downloads pre-exported lossless ONNX Runtime FP32 directly — no local ONNX export step).
           - **macOS:** \`MedDictate-Installer-macOS.pkg\` or \`MedDictate-macOS.dmg\`
-            - Automatically escapes Rosetta 2 on Apple Silicon, installs native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **lossless ONNX Runtime FP32** on Intel Macs.
+            - Automatically escapes Rosetta 2 on Apple Silicon, installs native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **pre-exported lossless ONNX Runtime FP32** on Intel Macs.
           - **All platforms:** 7–8x faster lossless 6-gram KenLM CTC decoding (\`FastCTCDecoder\`) and live background chunk streaming while speaking.
           EOF
 

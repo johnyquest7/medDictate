@@ -13,11 +13,12 @@ import ctypes
 import threading
 import subprocess
 
-# Once the installer's self-test has downloaded MedASR, the tray app never contacts
-# Hugging Face again (fully offline). If the cache is missing it is allowed online once.
+# Once the installer has downloaded MedASR locally, the tray app never contacts
+# Hugging Face (fully offline).
 from pathlib import Path as _P
+_local_medasr = _P(__file__).resolve().parent / "models" / "medasr" / "config.json"
 _hub = _P(os.environ.get("HF_HUB_CACHE") or _P(os.environ.get("HF_HOME") or _P.home() / ".cache" / "huggingface") / "hub")
-if (_hub / "models--google--medasr" / "snapshots").is_dir():
+if _local_medasr.is_file() or (_hub / "models--google--medasr" / "snapshots").is_dir():
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 

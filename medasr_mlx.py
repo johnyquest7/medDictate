@@ -241,14 +241,20 @@ class MedASRMLX:
 
     @classmethod
     def from_pretrained(cls, model_id="google/medasr", precision="bf16"):
-        """Load directly from the local/HF google/medasr safetensors checkpoint."""
-        from huggingface_hub import hf_hub_download
+        """Load directly from a local directory or the Hugging Face google/medasr checkpoint."""
         from safetensors.numpy import load_file
 
-        cfg_path = hf_hub_download(model_id, filename="config.json")
-        weights_path = hf_hub_download(model_id, filename="model.safetensors")
+        local_dir = Path(model_id)
+        if local_dir.is_dir():
+            cfg_path = local_dir / "config.json"
+            weights_path = local_dir / "model.safetensors"
+        else:
+            from huggingface_hub import hf_hub_download
+            cfg_path = hf_hub_download(model_id, filename="config.json")
+            weights_path = hf_hub_download(model_id, filename="model.safetensors")
+
         config = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
-        weights = load_file(weights_path)
+        weights = load_file(str(weights_path))
 
         dtype_map = {"bf16": mx.bfloat16, "fp16": mx.float16, "fp32": mx.float32}
         dtype = dtype_map.get(precision, mx.bfloat16)

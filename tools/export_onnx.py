@@ -27,9 +27,8 @@ def export_medasr_onnx(output_path=None, force=False):
     import torch.nn as nn
     import transformers
     import onnxruntime as ort
-    from huggingface_hub import hf_hub_download
 
-    from meddictate import MODEL_ID, SR, _fuse_conv_bn_inplace
+    from meddictate import SR, _fuse_conv_bn_inplace, resolve_model_source, resolve_model_file
 
     out = Path(output_path) if output_path else (APP_DIR / "medasr_fp32.onnx")
     if out.is_file() and not force:
@@ -37,9 +36,10 @@ def export_medasr_onnx(output_path=None, force=False):
         return out
 
     t0 = time.perf_counter()
-    print(f"Loading {MODEL_ID} for lossless FP32 ONNX export...", flush=True)
-    fe = transformers.LasrFeatureExtractor.from_pretrained(MODEL_ID)
-    model = transformers.AutoModelForCTC.from_pretrained(MODEL_ID)
+    model_src, is_local = resolve_model_source()
+    print(f"Loading {model_src} for lossless FP32 ONNX export...", flush=True)
+    fe = transformers.LasrFeatureExtractor.from_pretrained(model_src, local_files_only=is_local)
+    model = transformers.AutoModelForCTC.from_pretrained(model_src, local_files_only=is_local)
     model.eval()
     n_fused = _fuse_conv_bn_inplace(model)
     print(f"Folded {n_fused} BatchNorm1d layers into depthwise Conv1d.", flush=True)
@@ -57,7 +57,7 @@ def export_medasr_onnx(output_path=None, force=False):
     # Build realistic verification audio (real test clip if available, else deterministic waveform)
     try:
         from scipy.io import wavfile
-        wav_path = hf_hub_download(MODEL_ID, "test_audio.wav")
+        wav_path = resolve_model_file("test_audio.wav")
         _rate, data = wavfile.read(wav_path)
         if data.ndim > 1:
             data = data.mean(axis=1)

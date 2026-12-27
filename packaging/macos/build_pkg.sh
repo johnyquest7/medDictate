@@ -29,8 +29,11 @@ for f in meddictate.py medasr_mlx.py requirements-mac.txt install.command MedDic
   cp "$REPO/$f" "$RES/$f"
 done
 cp "$REPO/tools/detect_hardware.py" "$RES/tools/detect_hardware.py"
+cp "$REPO/tools/download_models.py" "$RES/tools/download_models.py"
 cp "$REPO/tools/export_onnx.py" "$RES/tools/export_onnx.py"
 cp "$REPO/tools/check_hf_access.py" "$RES/tools/check_hf_access.py"
+cp "$REPO/packaging/legal/HAI_DEF_NOTICE.txt" "$RES/Notice"
+cp "$REPO/packaging/legal/INSTALLER_LICENSE.txt" "$RES/LICENSE_HAI_DEF.txt"
 chmod +x "$RES/install.command" "$RES/MedDictate.command"
 
 # Build AppIcon.icns from icon.png using macOS sips + iconutil
@@ -126,12 +129,14 @@ if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ -d "$TARGET" ]; 
   # Open Terminal as the user to run interactive hardware detection + setup
   su - "$CONSOLE_USER" -c "osascript -e 'tell application \"Terminal\"
     activate
-    do script \"cd \\\"$TARGET/Contents/Resources\\\" && ./install.command\"
+    do script \"cd \\\"$TARGET/Contents/Resources\\\" && ./install.command --accept-terms\"
   end tell'" >/dev/null 2>&1 || true
 fi
 exit 0
 POSTINSTALL
 chmod +x "$WORK/scripts/postinstall"
+
+cp "$REPO/packaging/legal/INSTALLER_LICENSE.txt" "$WORK/resources/license.txt"
 
 cat > "$WORK/resources/welcome.html" <<'HTML'
 <!DOCTYPE html>
@@ -143,14 +148,14 @@ ul { padding-left: 18px; }
 </style></head>
 <body>
 <h2>Welcome to MedDictate</h2>
-<p>Local, private medical dictation powered by Google MedASR and its 6-gram medical language model. Audio never leaves your Mac.</p>
+<p>Local, private medical dictation powered by Google MedASR and its 6-gram medical language model. Audio never leaves your Mac, and <strong>no Hugging Face account is required</strong>.</p>
 <p><strong>Automatic hardware optimization:</strong></p>
 <ul>
   <li><strong>Apple Silicon (M1–M5, macOS 13.5+):</strong> Native MLX BF16 Metal acceleration + 6-gram LM (beam 32) + live chunk streaming</li>
   <li><strong>Apple Silicon (macOS &lt; 13.5):</strong> Apple GPU (MPS) + live chunk streaming</li>
-  <li><strong>Intel Mac:</strong> Lossless ONNX Runtime FP32 CPU acceleration + live chunk streaming</li>
+  <li><strong>Intel Mac:</strong> Pre-exported lossless ONNX Runtime FP32 CPU acceleration + live chunk streaming</li>
 </ul>
-<p>After installation copies <code>MedDictate.app</code> to Applications, a Terminal window will finish configuring your hardware stack and run a self-test.</p>
+<p>After you accept the Google HAI-DEF license terms and installation copies <code>MedDictate.app</code> to Applications, a Terminal window will download the SHA-256 verified models for your Mac and run an offline self-test.</p>
 </body>
 </html>
 HTML
@@ -169,6 +174,7 @@ cat > "$WORK/distribution.xml" <<DISTXML
 <installer-gui-script minSpecVersion="2">
   <title>MedDictate ${VERSION}</title>
   <welcome file="welcome.html"/>
+  <license file="license.txt"/>
   <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
   <domains enable_localSystem="true" enable_currentUserHome="false"/>
   <choices-outline>

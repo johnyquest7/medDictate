@@ -36,8 +36,26 @@ APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "config.json"
 FIXES_PATH = APP_DIR / "word_fixes.json"
 LOG_PATH = APP_DIR / "meddictate.log"
+LOCAL_MODEL_DIR = APP_DIR / "models" / "medasr"
 MODEL_ID = "google/medasr"
 SR = 16000
+
+
+def resolve_model_source():
+    """Return (model_path_or_id, is_local) preferring bundled/downloaded models/medasr."""
+    if (LOCAL_MODEL_DIR / "config.json").is_file():
+        return str(LOCAL_MODEL_DIR), True
+    return MODEL_ID, False
+
+
+def resolve_model_file(filename):
+    """Return path to a model file from local models/medasr (or APP_DIR), else Hugging Face."""
+    for base in (LOCAL_MODEL_DIR, APP_DIR):
+        p = base / filename
+        if p.is_file():
+            return str(p)
+    from huggingface_hub import hf_hub_download
+    return hf_hub_download(MODEL_ID, filename=filename)
 
 DEFAULT_CONFIG = {
     "hotkey": "right_option",      # right_option | right_command | right_control | right_shift | fn
@@ -750,8 +768,12 @@ class Transcriber:
 
     def _load_onnx_cpu(self):
         """Optional lossless FP32 ONNX Runtime accelerator on CPU when a cached model exists."""
-        onnx_path = APP_DIR / "medasr_fp32.onnx"
-        if not onnx_path.is_file():
+        onnx_path = None
+        for cand in (LOCAL_MODEL_DIR / "medasr_fp32.onnx", APP_DIR / "medasr_fp32.onnx"):
+            if cand.is_file():
+                onnx_path = cand
+                break
+        if onnx_path is None:
             return None
         try:
             import onnxruntime as ort
@@ -767,7 +789,6 @@ class Transcriber:
 
     def load(self):
         import transformers
-        from huggingface_hub import hf_hub_download
 
         # Pre-import scipy resampler off the UI thread so the first dictation never stalls
         try:
@@ -778,15 +799,16 @@ class Transcriber:
         except Exception:  # noqa: BLE001
             pass
 
-        fe = transformers.LasrFeatureExtractor.from_pretrained(MODEL_ID)
-        tokenizer = transformers.AutoTokenizer.from_pretrained(MODEL_ID)
+        model_src, is_local = resolve_model_source()
+        fe = transformers.LasrFeatureExtractor.from_pretrained(model_src, local_files_only=is_local)
+        tokenizer = transformers.AutoTokenizer.from_pretrained(model_src, local_files_only=is_local)
 
         # Load optional 6-gram KenLM decoder once
         decoder = None
         use_lm = False
         if self.cfg.get("use_language_model", True):
             try:
-                lm_path = hf_hub_download(MODEL_ID, filename="lm_6.kenlm")
+                lm_path = resolve_model_file("lm_6.kenlm")
                 decoder = FastCTCDecoder(tokenizer, lm_path)
                 use_lm = True
             except Exception as e:  # noqa: BLE001
@@ -817,7 +839,7 @@ class Transcriber:
                         t0 = time.time()
                         from medasr_mlx import MedASRMLX
 
-                        mlx_model = MedASRMLX.from_pretrained(MODEL_ID, precision=try_label)
+                        mlx_model = MedASRMLX.from_pretrained(model_src, precision=try_label)
                         self.fe = fe
                         self.tokenizer = tokenizer
                         self.decoder = decoder
@@ -899,7 +921,7 @@ class Transcriber:
                     self.mlx_model = None
                     self.ort_sess = None
 
-                    model = transformers.AutoModelForCTC.from_pretrained(MODEL_ID)
+                    model = transformers.AutoModelForCTC.from_pretrained(model_src, local_files_only=is_local)
                     model.eval()
                     _fuse_conv_bn_inplace(model)
                     model.to(device=dev, dtype=try_dtype)
@@ -1026,14 +1048,13 @@ class Transcriber:
 # ---------------------------------------------------------------- self-test (no GUI)
 def selftest():
     cfg = load_config()
-    from huggingface_hub import hf_hub_download
     from scipy.io import wavfile
 
-    print("Loading MedASR (first run downloads ~420 MB)...", flush=True)
+    print("Loading MedASR...", flush=True)
     tr = Transcriber(cfg)
     tr.load()
     print(f"Loaded: {tr.mode}", flush=True)
-    path = hf_hub_download(MODEL_ID, "test_audio.wav")
+    path = resolve_model_file("test_audio.wav")
     rate, data = wavfile.read(path)
     if data.ndim > 1:
         data = data.mean(axis=1)
