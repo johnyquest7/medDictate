@@ -636,18 +636,17 @@ class App:
         # ---- window
         self.root = tk.Tk()
         self.root.title("MedDictate")
-        self.root.geometry("520x325")
         self.root.attributes("-topmost", True)
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
         ico = APP_DIR / "icon.ico"
         if ico.exists():
             self.root.iconbitmap(str(ico))
         base = tkfont.nametofont("TkDefaultFont").actual()["family"]
-        self.text = tk.Text(self.root, wrap="word", font=(base, 11), undo=True, height=10)
-        self.text.pack(fill="both", expand=True, padx=10, pady=(10, 6))
 
+        # Pack fixed toolbars BEFORE the expanding text box so high-DPI text height
+        # can never push the output options or action buttons off the bottom.
         mode_bar = tk.Frame(self.root)
-        mode_bar.pack(fill="x", padx=10, pady=(0, 6))
+        mode_bar.pack(side="top", fill="x", padx=10, pady=(8, 4))
         tk.Label(mode_bar, text="Output:", fg="#555").pack(side="left", padx=(0, 6))
         self.mode_var = tk.StringVar(value=self.output_mode)
         tk.Radiobutton(
@@ -665,16 +664,34 @@ class App:
         ).pack(side="left")
 
         bar = tk.Frame(self.root)
-        bar.pack(fill="x", padx=10, pady=(0, 10))
+        bar.pack(side="bottom", fill="x", padx=10, pady=(4, 10))
         self.status = tk.Label(bar, text="Loading MedASR…", anchor="w", fg="#555")
         self.status.pack(side="left", fill="x", expand=True)
         tk.Button(bar, text="Copy", width=9, command=self.copy_text).pack(side="right", padx=(6, 0))
         tk.Button(bar, text="Clear", width=8, command=self.clear_text).pack(side="right", padx=(6, 0))
         self.recb = tk.Button(bar, text="● Start", width=9, command=self.toggle)
         self.recb.pack(side="right")
+
+        self.text = tk.Text(self.root, wrap="word", font=(base, 11), undo=True, width=40, height=7)
+        self.text.pack(side="top", fill="both", expand=True, padx=10, pady=(2, 4))
+
         self.root.update_idletasks()
+        try:
+            dpi_scale = max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0)
+        except Exception:  # noqa: BLE001
+            dpi_scale = 1.0
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        self.root.geometry(f"+{sw - 560}+{sh - 410}")
+        req_w = self.root.winfo_reqwidth()
+        req_h = self.root.winfo_reqheight()
+        pad = int(round(24 * dpi_scale))
+        win_w = min(sw - 40, max(int(round(540 * dpi_scale)), req_w + pad))
+        win_h = min(sh - 100, max(int(round(320 * dpi_scale)), req_h + pad))
+        min_w = min(win_w, max(req_w + int(round(12 * dpi_scale)), int(round(420 * dpi_scale))))
+        min_h = min(win_h, max(req_h, int(round(220 * dpi_scale))))
+        self.root.minsize(min_w, min_h)
+        pos_x = max(20, sw - win_w - int(round(40 * dpi_scale)))
+        pos_y = max(20, sh - win_h - int(round(90 * dpi_scale)))
+        self.root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
         self.hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
         self.visible = True
         self.ind = Indicator(self.root) if cfg.get("show_indicator", True) else None

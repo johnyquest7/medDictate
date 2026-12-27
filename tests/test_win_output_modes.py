@@ -153,11 +153,16 @@ def _install_stubs():
     tk_mod.TclError = RuntimeError
 
     class FakeWidget:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, master=None, *args, **kwargs):
+            self.master = master
             self.kwargs = dict(kwargs)
             self._text = kwargs.get("text", "")
+            self.pack_kwargs = None
 
         def pack(self, *args, **kwargs):
+            self.pack_kwargs = dict(kwargs)
+            if isinstance(self.master, FakeTk):
+                self.master.packed_children.append((self, dict(kwargs)))
             return self
 
         def config(self, **kwargs):
@@ -190,11 +195,27 @@ def _install_stubs():
             self._val = val
 
     class FakeTk(FakeWidget):
+        dpi = 96.0
+        req_w = 480
+        req_h = 260
+        screen_w = 1920
+        screen_h = 1080
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.packed_children = []
+            self.geometries = []
+            self.minsize_val = None
+
         def title(self, *_a):
             pass
 
-        def geometry(self, *_a):
-            pass
+        def geometry(self, spec=None):
+            if spec is not None:
+                self.geometries.append(spec)
+
+        def minsize(self, w, h):
+            self.minsize_val = (w, h)
 
         def attributes(self, *_a):
             pass
@@ -208,11 +229,20 @@ def _install_stubs():
         def update_idletasks(self):
             pass
 
+        def winfo_fpixels(self, _val):
+            return self.dpi
+
+        def winfo_reqwidth(self):
+            return self.req_w
+
+        def winfo_reqheight(self):
+            return self.req_h
+
         def winfo_screenwidth(self):
-            return 1920
+            return self.screen_w
 
         def winfo_screenheight(self):
-            return 1080
+            return self.screen_h
 
         def winfo_id(self):
             return 100
@@ -615,6 +645,33 @@ class AppWorkflowTests(unittest.TestCase):
         self.app.on_press(mw.K.ctrl_r)
         self.app.on_release(mw.K.ctrl_r)
         self.assertTrue(self.app.q.empty())
+
+    def test_window_layout_packs_toolbars_before_text_and_scales_for_hidpi(self):
+        # Fixed output-mode bar and action bar must be packed BEFORE self.text so
+        # the expanding text widget can never push options off the bottom.
+        packed = self.app.root.packed_children
+        self.assertEqual(len(packed), 3)
+        self.assertIs(packed[-1][0], self.app.text)
+        self.assertEqual(packed[0][1].get("side"), "top")
+        self.assertEqual(packed[1][1].get("side"), "bottom")
+
+        # Simulate a 150% Windows DPI display (144 DPI) where controls need 700x380 px
+        orig_dpi, orig_rw, orig_rh = mw.tk.Tk.dpi, mw.tk.Tk.req_w, mw.tk.Tk.req_h
+        try:
+            mw.tk.Tk.dpi = 144.0
+            mw.tk.Tk.req_w = 700
+            mw.tk.Tk.req_h = 380
+            hidpi_app = mw.App()
+            geom = hidpi_app.root.geometries[-1]
+            size_part = geom.split("+")[0]
+            w, h = (int(x) for x in size_part.split("x"))
+            self.assertGreaterEqual(w, 736)
+            self.assertGreaterEqual(h, 480)
+            self.assertIsNotNone(hidpi_app.root.minsize_val)
+            self.assertGreaterEqual(hidpi_app.root.minsize_val[0], 700)
+            self.assertGreaterEqual(hidpi_app.root.minsize_val[1], 380)
+        finally:
+            mw.tk.Tk.dpi, mw.tk.Tk.req_w, mw.tk.Tk.req_h = orig_dpi, orig_rw, orig_rh
 
 
 if __name__ == "__main__":
