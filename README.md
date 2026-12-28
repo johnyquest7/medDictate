@@ -76,19 +76,18 @@ Allow **Microphone** when asked, and turn on **MedDictate** (or **Terminal**) un
 
 ## Using it
 
-- **Tap the hotkey** (Windows: Right Ctrl, Mac: Right Option) to start, speak, and tap again to stop. A chord such as Ctrl+C does not trigger it.
-- **Windows:** choose your persistent output mode from either the system tray menu or the floating window:
-  - **Insert at cursor** (`cursor`): inserts text where the cursor is in the active app (EHR, Word, browser) and also keeps it on the clipboard.
-  - **Press Alt+S, then insert** (`shortcut`): programmatically presses `Alt+S` (or any combination set in `focus_shortcut`), waits briefly (`focus_shortcut_delay_ms`, default 250 ms) for your target field to focus, then inserts the text there and keeps it on the clipboard.
+- **Tap the hotkey** (Windows: Right Ctrl, Mac: Right Option) to start, speak, and tap again to stop. A chord such as Ctrl+C or ⌘C does not trigger it.
+- **Persistent output modes (Windows & macOS):** choose your mode from either the floating window or the system tray / menu bar:
+  - **Insert at cursor** (`cursor`): inserts text where the cursor is in the active app (EHR, Word, Notes, browser) and also keeps it on the clipboard.
+  - **Press Alt+S / ⌥S, then insert** (`shortcut`): programmatically presses `Alt+S` on Windows or `⌥S` (Option+S) on macOS (or any combination set in `focus_shortcut`), waits briefly (`focus_shortcut_delay_ms`, default 250 ms) for your target field to focus, then inserts the text there and keeps it on the clipboard.
   - **Clipboard only** (`clipboard`): deactivates text-at-cursor and copies the text to the clipboard only.
-  - Your selection is saved to `config.json` immediately and stays as the default across restarts until you change it. A small pill at the bottom of the screen shows *Listening*, then *Transcribing*, then the result.
-- **Mac:** the text is copied to the clipboard. Press ⌘V to paste.
-- The floating window shows the last dictation, with **Output** mode selectors and **Start/Stop**, **Clear** and **Copy** buttons. The tray or menu-bar menu has the **last 10 dictations** under *Recent*.
+  - Your selection is saved to `config.json` immediately and stays as the default across restarts until you change it. On Windows, a small pill at the bottom of the screen shows *Listening*, then *Transcribing*, then the result. On macOS, **Accessibility** permission is required for `cursor` and `shortcut` insertion (otherwise MedDictate falls back safely to copying to the clipboard).
+- The floating window shows the last dictation, with **Output** mode selectors and **Start/Stop**, **Clear** and **Copy** buttons. The tray or menu-bar menu has the **last 10 dictations** under *Recent*, plus quick links to **Edit word fixes** and **Open settings / config file**.
 - The microphone stays open in the background (Windows) and keeps the last 0.6 s of audio, so your first words are never clipped. That's why Windows shows the microphone-in-use icon while MedDictate is running.
 
 ### Fixing words it gets wrong
 
-Open **`word_fixes.json`** (tray menu → *Edit word fixes* on Windows, or any text editor) and add a line for each mistake, *what it wrote*: *what you want*:
+Open **`word_fixes.json`** (tray / menu bar → *Edit word fixes*, or any text editor) and add a line for each mistake, *what it wrote*: *what you want*:
 
 ```json
 {
@@ -120,11 +119,11 @@ To copy your fixes to another computer, copy `word_fixes.json` into that compute
 | `stream_while_recording` | `true` | Pre-encode completed 20 s chunks in the background while you speak (same accuracy, much lower wait after Stop) |
 | `use_language_model` | `true` | Google's 6-gram medical LM (~25% fewer word errors). `false` = faster plain decoding |
 | `beam_width` | `auto` | LM search width: `auto` = 32 on CUDA/MLX, 8 otherwise. Higher is a little more accurate and slower |
-| `output_mode` | `cursor` | Windows persistent output mode: `cursor` (insert at cursor), `shortcut` (press `focus_shortcut` then insert), or `clipboard` (cursor off) |
-| `focus_shortcut` | `alt+s` | Windows shortcut pressed before inserting in `shortcut` mode (e.g. `alt+s`, `ctrl+alt+n`, `ctrl+shift+f`, `f6`, `win+h`); reloads automatically when saved |
-| `focus_shortcut_delay_ms` | `250` | Windows pause in milliseconds after pressing `focus_shortcut` before pasting/typing (0–5000 ms) |
-| `insert_at_cursor` | `true` | Windows legacy toggle (kept in sync with `output_mode`) |
-| `insert_method` | `paste` | Windows: `paste` (Ctrl+V), or `type` for apps that block pasting |
+| `output_mode` | `cursor` | Persistent output mode (Windows & macOS): `cursor` (insert at cursor), `shortcut` (press `focus_shortcut` then insert), or `clipboard` (cursor off) |
+| `focus_shortcut` | `alt+s` | Shortcut pressed before inserting in `shortcut` mode (e.g. `alt+s` / `option+s`, `cmd+shift+f`, `ctrl+alt+n`, `f6`); reloads automatically when saved |
+| `focus_shortcut_delay_ms` | `250` | Pause in milliseconds after pressing `focus_shortcut` before pasting/typing (0–5000 ms) |
+| `insert_at_cursor` | `true` | Legacy toggle (kept in sync with `output_mode`) |
+| `insert_method` | `paste` | `paste` (Ctrl+V on Windows / ⌘V on macOS), or `type` for apps that block pasting |
 | `auto_copy` | `true` | Copy the text to the clipboard |
 | `show_window` | `true` | Show the floating window after each dictation |
 | `show_indicator` | `true` | Windows: the Listening/Transcribing pill |
@@ -135,7 +134,7 @@ To copy your fixes to another computer, copy `word_fixes.json` into that compute
 | `max_minutes` | `15` | Auto-stop after this long |
 | `log_transcripts` | `false` | Keep this off so patient text never reaches the log |
 
-Restart MedDictate after changing startup settings like `hotkey_windows` or `device` (changes to `output_mode`, `focus_shortcut`, `focus_shortcut_delay_ms`, and `word_fixes.json` apply live without restarting).
+Restart MedDictate after changing startup settings like `hotkey_windows`, `hotkey`, or `device` (changes to `output_mode`, `focus_shortcut`, `focus_shortcut_delay_ms`, `insert_method`, and `word_fixes.json` apply live without restarting on both Windows and macOS).
 
 ## Updating
 

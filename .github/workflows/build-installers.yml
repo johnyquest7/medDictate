@@ -42,10 +42,11 @@ jobs:
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Building Windows installer version $v"
 
-      - name: Verify Python & PowerShell syntax + hardware detector
+      - name: Verify Python & PowerShell syntax + unit tests + hardware detector
         shell: pwsh
         run: |
           python -m py_compile meddictate.py meddictate_win.py medasr_mlx.py tools\detect_hardware.py tools\download_models.py tools\export_onnx.py tools\check_hf_access.py
+          python -m unittest discover -s tests -v
           $errs = $null
           [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errs) | Out-Null
           if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Error $_ }; exit 1 }
@@ -89,14 +90,15 @@ jobs:
             V="${{ inputs.version }}"
             V="${V#v}"
           else
-            V="1.2.0"
+            V="1.3.0"
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "Building macOS installer version $V"
 
-      - name: Verify Python & shell syntax + hardware detector
+      - name: Verify Python & shell syntax + unit tests + hardware detector
         run: |
           python3 -m py_compile meddictate.py medasr_mlx.py tools/detect_hardware.py tools/download_models.py tools/export_onnx.py tools/check_hf_access.py
+          python3 -m unittest discover -s tests -v
           bash -n install.command MedDictate.command packaging/macos/build_pkg.sh
           python3 tools/detect_hardware.py --summary
 
@@ -147,17 +149,21 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${{ github.ref_name }}"
           else
-            TAG="v${{ inputs.version || '1.2.2' }}"
+            TAG="v${{ inputs.version || '1.3.0' }}"
           fi
           SUMS="$(cat release-assets/SHA256SUMS.txt)"
           cat <<EOF > release_notes.md
-          ### MedDictate ${TAG} — Seamless Zero-Login Installers (Windows & macOS)
+          ### MedDictate ${TAG} — Persistent Output Modes (Windows & macOS) + Zero-Login Installers
 
+          - **New — Persistent Output Modes (Windows & macOS):** Choose your default delivery workflow from the floating window or tray/menu bar (saved automatically to \`config.json\`):
+            - **Insert at cursor** (\`cursor\`): inserts directly into your active app (EHR, Word, Notes, browser) and keeps the text on the clipboard.
+            - **Press Alt+S / ⌥S, then insert** (\`shortcut\`): presses a configurable focus shortcut (default \`alt+s\`, customizable via \`focus_shortcut\` and \`focus_shortcut_delay_ms\` with live reload), waits briefly, then inserts.
+            - **Clipboard only** (\`clipboard\`): copies to the clipboard without simulating keystrokes.
           - **No Hugging Face account or token required:** Accept the license agreement (incorporating Google's Health AI Developer Foundations Terms) directly in the native installer wizard; verified model assets (including pre-exported lossless \`medasr_fp32.onnx\`) download automatically from GitHub Releases (\`models-v1\`) with SHA-256 verification and run offline thereafter.
           - **Windows:** \`MedDictate-Setup-Windows.exe\` (no admin needed) or \`MedDictate-Windows-Portable.zip\`
-            - Automatically detects NVIDIA GPUs (CUDA 12.8/12.4 + BF16 on RTX 30/40/50 or FP32 on RTX 20) vs CPU-only PCs (downloads pre-exported lossless ONNX Runtime FP32 directly — no local ONNX export step).
+            - Compact floating window layout with HiDPI scaling, persistent output-mode radio controls, and automatic NVIDIA CUDA vs. lossless ONNX Runtime FP32 CPU selection.
           - **macOS:** \`MedDictate-Installer-macOS.pkg\` or \`MedDictate-macOS.dmg\`
-            - Automatically escapes Rosetta 2 on Apple Silicon, installs native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **pre-exported lossless ONNX Runtime FP32** on Intel Macs.
+            - Full output-mode parity (CoreGraphics insertion, configurable shortcut, live \`config.json\` reload, menu-bar controls), automatic Rosetta 2 escape, native **MLX BF16** on Apple Silicon (macOS 13.5+), MPS on older Apple Silicon, or **pre-exported lossless ONNX Runtime FP32** on Intel Macs.
           - **All platforms:** 7–8x faster lossless 6-gram KenLM CTC decoding (\`FastCTCDecoder\`) and live background chunk streaming while speaking.
 
           ### Security & Verification (Unsigned Personal Project)

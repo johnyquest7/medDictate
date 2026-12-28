@@ -5,8 +5,12 @@ This file is the shared engine (model, language model, text cleanup, word fixes)
 and the macOS menu-bar app. The Windows tray app is meddictate_win.py.
 
 Tap the hotkey (Mac: Right Option, Windows: Right Ctrl) to start recording, tap again
-to stop. The transcript is copied to the clipboard automatically and shown in a small
-floating window with a Copy button. Audio never leaves the computer.
+to stop. Supports three persistent output modes (saved to config.json):
+  - cursor:    Insert directly at the current cursor position
+  - shortcut:  Press a configurable shortcut (default: Option+S / Alt+S), pause briefly, then insert
+  - clipboard: Copy to the clipboard only (text-at-cursor deactivated)
+
+Audio never leaves the computer.
 
   python meddictate.py --selftest   transcribe Google's sample clip and report speed/mode
 """
@@ -17,6 +21,7 @@ import json
 import math
 import time
 import heapq
+import ctypes
 import logging
 import platform
 import threading
@@ -63,6 +68,11 @@ DEFAULT_CONFIG = {
     "precision": "auto",           # auto (bf16 on GPU/Apple Silicon, fp32 on CPU) | fp32 | bf16 | fp16
     "use_onnx_cpu": True,          # CPU only: use cached lossless medasr_fp32.onnx when available
     "stream_while_recording": True,  # pre-encode completed 20s chunks in background while speaking
+    "output_mode": "cursor",       # cursor | shortcut | clipboard
+    "insert_at_cursor": True,      # legacy toggle (kept in sync with output_mode)
+    "focus_shortcut": "alt+s",     # shortcut pressed before inserting in shortcut mode (e.g. alt+s, cmd+shift+f, f6)
+    "focus_shortcut_delay_ms": 250,  # pause in ms after focus_shortcut before inserting (0-5000)
+    "insert_method": "paste",      # paste (Cmd+V / Ctrl+V) | type
     "auto_copy": True,
     "show_window": True,
     "sounds": True,
@@ -144,7 +154,12 @@ def load_config():
     cfg = dict(DEFAULT_CONFIG)
     if CONFIG_PATH.exists():
         try:
-            cfg.update(json.loads(CONFIG_PATH.read_text()))
+            disk = json.loads(CONFIG_PATH.read_text())
+            if isinstance(disk, dict):
+                cfg.update(disk)
+                # Backward compatibility: legacy config.json with insert_at_cursor but no output_mode
+                if "output_mode" not in disk and "insert_at_cursor" in disk:
+                    cfg["output_mode"] = "cursor" if disk["insert_at_cursor"] else "clipboard"
         except Exception as e:  # noqa: BLE001
             log.warning("Bad config.json (%s); using defaults", e)
     else:
@@ -1073,12 +1088,488 @@ def selftest():
     print("SELFTEST OK")
 
 
+# ---------------------------------------------------------------- output modes & shortcuts (macOS)
+OUTPUT_MODES = ("cursor", "shortcut", "clipboard")
+DEFAULT_FOCUS_SHORTCUT = "alt+s"
+DEFAULT_FOCUS_SHORTCUT_DELAY_MS = 250
+_MAX_SHORTCUT_DELAY_MS = 5000
+
+_CG_FLAG_SHIFT = 0x00020000
+_CG_FLAG_CTRL = 0x00040000
+_CG_FLAG_ALT = 0x00080000
+_CG_FLAG_CMD = 0x00100000
+_CG_HID_EVENT_TAP = 0
+_CG_EVENT_SOURCE_PRIVATE = -1
+_VK_RETURN = 0x24
+_VK_V = 0x09
+
+_MAC_MODIFIER_MAP = {
+    "alt": ("alt", _CG_FLAG_ALT, "⌥"),
+    "alt_l": ("alt", _CG_FLAG_ALT, "⌥"),
+    "left_alt": ("alt", _CG_FLAG_ALT, "⌥"),
+    "alt_r": ("alt", _CG_FLAG_ALT, "⌥"),
+    "right_alt": ("alt", _CG_FLAG_ALT, "⌥"),
+    "alt_gr": ("alt", _CG_FLAG_ALT, "⌥"),
+    "altgr": ("alt", _CG_FLAG_ALT, "⌥"),
+    "option": ("alt", _CG_FLAG_ALT, "⌥"),
+    "opt": ("alt", _CG_FLAG_ALT, "⌥"),
+    "option_l": ("alt", _CG_FLAG_ALT, "⌥"),
+    "left_option": ("alt", _CG_FLAG_ALT, "⌥"),
+    "option_r": ("alt", _CG_FLAG_ALT, "⌥"),
+    "right_option": ("alt", _CG_FLAG_ALT, "⌥"),
+    "ctrl": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "control": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "ctrl_l": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "left_ctrl": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "left_control": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "ctrl_r": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "right_ctrl": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "right_control": ("ctrl", _CG_FLAG_CTRL, "⌃"),
+    "shift": ("shift", _CG_FLAG_SHIFT, "⇧"),
+    "shift_l": ("shift", _CG_FLAG_SHIFT, "⇧"),
+    "left_shift": ("shift", _CG_FLAG_SHIFT, "⇧"),
+    "shift_r": ("shift", _CG_FLAG_SHIFT, "⇧"),
+    "right_shift": ("shift", _CG_FLAG_SHIFT, "⇧"),
+    "cmd": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "command": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "cmd_l": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "left_cmd": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "left_command": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "cmd_r": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "right_cmd": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "right_command": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "super": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "meta": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "win": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "windows": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "win_l": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "left_win": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "win_r": ("cmd", _CG_FLAG_CMD, "⌘"),
+    "right_win": ("cmd", _CG_FLAG_CMD, "⌘"),
+}
+
+_MAC_SPECIAL_KEY_MAP = {
+    "enter": (0x24, "Return"),
+    "return": (0x24, "Return"),
+    "tab": (0x30, "Tab"),
+    "space": (0x31, "Space"),
+    "spacebar": (0x31, "Space"),
+    "esc": (0x35, "Esc"),
+    "escape": (0x35, "Esc"),
+    "backspace": (0x33, "Delete"),
+    "bs": (0x33, "Delete"),
+    "delete": (0x75, "FwdDel"),
+    "del": (0x75, "FwdDel"),
+    "home": (0x73, "Home"),
+    "end": (0x77, "End"),
+    "page_up": (0x74, "PgUp"),
+    "pageup": (0x74, "PgUp"),
+    "pgup": (0x74, "PgUp"),
+    "page_down": (0x79, "PgDn"),
+    "pagedown": (0x79, "PgDn"),
+    "pgdn": (0x79, "PgDn"),
+    "left": (0x7B, "←"),
+    "arrow_left": (0x7B, "←"),
+    "right": (0x7C, "→"),
+    "arrow_right": (0x7C, "→"),
+    "down": (0x7D, "↓"),
+    "arrow_down": (0x7D, "↓"),
+    "up": (0x7E, "↑"),
+    "arrow_up": (0x7E, "↑"),
+    "f1": (0x7A, "F1"),
+    "f2": (0x78, "F2"),
+    "f3": (0x63, "F3"),
+    "f4": (0x76, "F4"),
+    "f5": (0x60, "F5"),
+    "f6": (0x61, "F6"),
+    "f7": (0x62, "F7"),
+    "f8": (0x64, "F8"),
+    "f9": (0x65, "F9"),
+    "f10": (0x6D, "F10"),
+    "f11": (0x67, "F11"),
+    "f12": (0x6F, "F12"),
+    "f13": (0x69, "F13"),
+    "f14": (0x6B, "F14"),
+    "f15": (0x71, "F15"),
+    "f16": (0x6A, "F16"),
+    "f17": (0x40, "F17"),
+    "f18": (0x4F, "F18"),
+    "f19": (0x50, "F19"),
+    "f20": (0x5A, "F20"),
+}
+
+_MAC_CHAR_KEYCODE_MAP = {
+    "a": 0x00, "s": 0x01, "d": 0x02, "f": 0x03, "h": 0x04, "g": 0x05,
+    "z": 0x06, "x": 0x07, "c": 0x08, "v": 0x09, "b": 0x0B, "q": 0x0C,
+    "w": 0x0D, "e": 0x0E, "r": 0x0F, "y": 0x10, "t": 0x11, "1": 0x12,
+    "2": 0x13, "3": 0x14, "4": 0x15, "6": 0x16, "5": 0x17, "=": 0x18,
+    "9": 0x19, "7": 0x1A, "-": 0x1B, "8": 0x1C, "0": 0x1D, "]": 0x1E,
+    "o": 0x1F, "u": 0x20, "[": 0x21, "i": 0x22, "p": 0x23, "l": 0x25,
+    "j": 0x26, "'": 0x27, "k": 0x28, ";": 0x29, "\\": 0x2A, ",": 0x2B,
+    "/": 0x2C, "n": 0x2D, "m": 0x2E, ".": 0x2F, "`": 0x32,
+}
+
+_MAC_CHAR_KEY_ALIASES = {
+    "plus": "+",
+    "minus": "-",
+    "dash": "-",
+    "comma": ",",
+    "period": ".",
+    "dot": ".",
+    "slash": "/",
+    "backslash": "\\",
+}
+
+_MAC_RELOADABLE_CONFIG_KEYS = (
+    "output_mode", "insert_at_cursor", "focus_shortcut", "focus_shortcut_delay_ms",
+    "insert_method", "auto_copy", "show_window", "sounds",
+    "remove_fillers", "spoken_punctuation", "log_transcripts",
+)
+
+
+def _split_shortcut_tokens(combo_str):
+    if not isinstance(combo_str, str):
+        raise ValueError("Shortcut must be a string")
+    s = combo_str.strip()
+    if not s:
+        raise ValueError("Shortcut cannot be empty")
+    if s == "+":
+        return ["plus"]
+    trailing_plus = False
+    if s.endswith("+"):
+        head = s[:-1].rstrip()
+        if head.endswith("+"):
+            s = head[:-1].rstrip()
+            trailing_plus = True
+        else:
+            raise ValueError(f"Incomplete shortcut: {combo_str!r}")
+    parts = [p.strip() for p in s.split("+")]
+    if trailing_plus:
+        parts.append("plus")
+    if any(not p for p in parts):
+        raise ValueError(f"Empty key token in shortcut: {combo_str!r}")
+    return parts
+
+
+def parse_mac_shortcut(combo_str):
+    """Parse a shortcut string like 'alt+s', 'cmd+shift+f5', or 'f6' for macOS CGEvent.
+
+    Returns a dict with keys:
+      modifiers: list of canonical modifier names (e.g. ['alt'])
+      flags:     combined CGEventFlags bitmask
+      keycode:   macOS virtual keycode (CGKeyCode)
+      key_label: human-readable label for the main key
+      label:     compact macOS display label (e.g. '⌥S', '⌘⇧F5', 'F6')
+    Raises ValueError if the combination is invalid.
+    """
+    parts = _split_shortcut_tokens(combo_str)
+    modifiers = []
+    symbols = []
+    flags = 0
+
+    for tok in parts[:-1]:
+        norm = tok.lower().replace("-", "_").replace(" ", "_")
+        if norm not in _MAC_MODIFIER_MAP:
+            raise ValueError(f"Unknown modifier {tok!r} in shortcut {combo_str!r}")
+        canon, flag, sym = _MAC_MODIFIER_MAP[norm]
+        if canon not in modifiers:
+            modifiers.append(canon)
+            symbols.append(sym)
+            flags |= flag
+
+    last_raw = parts[-1]
+    norm_last = last_raw.lower().replace("-", "_").replace(" ", "_") if len(last_raw) > 1 else last_raw.lower()
+    if norm_last in _MAC_MODIFIER_MAP:
+        raise ValueError(f"Shortcut must end with a non-modifier key: {combo_str!r}")
+
+    if norm_last in _MAC_SPECIAL_KEY_MAP:
+        keycode, key_label = _MAC_SPECIAL_KEY_MAP[norm_last]
+    else:
+        ch = _MAC_CHAR_KEY_ALIASES.get(norm_last, norm_last if len(last_raw) == 1 else "")
+        if ch == "+":
+            keycode = _MAC_CHAR_KEYCODE_MAP["="]
+            flags |= _CG_FLAG_SHIFT
+            key_label = "+"
+        elif ch in _MAC_CHAR_KEYCODE_MAP:
+            keycode = _MAC_CHAR_KEYCODE_MAP[ch]
+            key_label = ch.upper() if ch.isalpha() else ch
+        else:
+            raise ValueError(f"Unknown key {last_raw!r} in shortcut {combo_str!r}")
+
+    return {
+        "modifiers": modifiers,
+        "flags": flags,
+        "keycode": keycode,
+        "key_label": key_label,
+        "label": "".join(symbols) + key_label,
+    }
+
+
+def format_mac_shortcut(combo_str, fallback="⌥S"):
+    """Return a clean macOS display label like '⌥S' for a configured shortcut string."""
+    try:
+        return parse_mac_shortcut(combo_str)["label"]
+    except ValueError:
+        cleaned = str(combo_str).strip() if combo_str is not None else ""
+        return cleaned or fallback
+
+
+def clamp_shortcut_delay_ms(value):
+    """Return a safe non-negative delay in milliseconds for focus_shortcut_delay_ms."""
+    try:
+        ms = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_FOCUS_SHORTCUT_DELAY_MS
+    return max(0, min(_MAX_SHORTCUT_DELAY_MS, ms))
+
+
+def resolve_output_mode(config):
+    """Resolve output_mode ('cursor' | 'shortcut' | 'clipboard') with backward compatibility."""
+    mode = str(config.get("output_mode", "")).strip().lower()
+    if mode in OUTPUT_MODES:
+        return mode
+    return "cursor" if config.get("insert_at_cursor", True) else "clipboard"
+
+
+def _file_sig(path):
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _write_json_atomic(path, data):
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, path)
+
+
+def ensure_mac_config(config, config_path=CONFIG_PATH):
+    """Ensure macOS output-mode settings are present and visible in config.json."""
+    disk_data = {}
+    if config_path.is_file():
+        try:
+            loaded = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                disk_data = loaded
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not read config.json (%s)", e)
+            disk_data = dict(config)
+    else:
+        disk_data = dict(config)
+
+    mode_source = disk_data if ("output_mode" in disk_data or "insert_at_cursor" in disk_data) else config
+    resolved_mode = resolve_output_mode(mode_source)
+    defaults = {
+        "output_mode": resolved_mode,
+        "_output_mode_options": "cursor | shortcut | clipboard",
+        "insert_at_cursor": resolved_mode != "clipboard",
+        "focus_shortcut": DEFAULT_FOCUS_SHORTCUT,
+        "_focus_shortcut_help": "Key combo pressed before inserting in shortcut mode, e.g. alt+s, cmd+shift+f, ctrl+alt+n, f6",
+        "focus_shortcut_delay_ms": DEFAULT_FOCUS_SHORTCUT_DELAY_MS,
+        "insert_method": "paste",
+    }
+    changed = False
+    for k, v in defaults.items():
+        if k not in disk_data:
+            disk_data[k] = v
+            changed = True
+        if k not in config:
+            config[k] = disk_data[k]
+
+    config["output_mode"] = resolve_output_mode(mode_source)
+    config["insert_at_cursor"] = config["output_mode"] != "clipboard"
+    config["focus_shortcut"] = str(config.get("focus_shortcut") or DEFAULT_FOCUS_SHORTCUT)
+    config["focus_shortcut_delay_ms"] = clamp_shortcut_delay_ms(
+        config.get("focus_shortcut_delay_ms", DEFAULT_FOCUS_SHORTCUT_DELAY_MS)
+    )
+    config["insert_method"] = str(config.get("insert_method") or "paste").strip().lower()
+
+    if changed:
+        try:
+            _write_json_atomic(config_path, disk_data)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not write macOS defaults to config.json (%s)", e)
+    return config
+
+
+def save_output_mode(mode, config_path=CONFIG_PATH):
+    """Persist the user's chosen output_mode to config.json as the new default."""
+    if mode not in OUTPUT_MODES:
+        raise ValueError(f"Unsupported output_mode: {mode!r}")
+    data = {}
+    if config_path.is_file():
+        try:
+            loaded = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not parse config.json before saving output_mode (%s)", e)
+    data["output_mode"] = mode
+    data["insert_at_cursor"] = (mode != "clipboard")
+    _write_json_atomic(config_path, data)
+    return data
+
+
+def _load_ctypes_coregraphics():
+    """Pure-ctypes CoreGraphics/CoreFoundation wrapper used if PyObjC Quartz is absent."""
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+
+    cg.CGEventSourceCreate.argtypes = [ctypes.c_int32]
+    cg.CGEventSourceCreate.restype = ctypes.c_void_p
+
+    cg.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+    cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+
+    cg.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+    cg.CGEventSetFlags.restype = None
+
+    cg.CGEventKeyboardSetUnicodeString.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_uint16),
+    ]
+    cg.CGEventKeyboardSetUnicodeString.restype = None
+
+    cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    cg.CGEventPost.restype = None
+
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    cf.CFRelease.restype = None
+    return cg, cf
+
+
+class MacKeySender:
+    """Posts macOS keyboard events via Quartz (with pure-ctypes CoreGraphics fallback)."""
+
+    def __init__(self, quartz_mod=None, cg_cf=None):
+        self._quartz = quartz_mod
+        self._cg_cf = cg_cf
+
+    def _get_backend(self):
+        if self._quartz is not None:
+            return "quartz", self._quartz
+        if self._cg_cf is not None:
+            return "ctypes", self._cg_cf
+        try:
+            import Quartz
+            self._quartz = Quartz
+            return "quartz", Quartz
+        except ImportError:
+            self._cg_cf = _load_ctypes_coregraphics()
+            return "ctypes", self._cg_cf
+
+    def press_keycode(self, keycode, flags=0, key_delay=0.02):
+        kind, backend = self._get_backend()
+        if kind == "quartz":
+            q = backend
+            src = q.CGEventSourceCreate(getattr(q, "kCGEventSourceStatePrivate", _CG_EVENT_SOURCE_PRIVATE))
+            tap = getattr(q, "kCGHIDEventTap", _CG_HID_EVENT_TAP)
+            down = q.CGEventCreateKeyboardEvent(src, keycode, True)
+            q.CGEventSetFlags(down, flags)
+            q.CGEventPost(tap, down)
+            if key_delay > 0:
+                time.sleep(key_delay)
+            up = q.CGEventCreateKeyboardEvent(src, keycode, False)
+            q.CGEventSetFlags(up, flags)
+            q.CGEventPost(tap, up)
+            return
+
+        cg, cf = backend
+        src = cg.CGEventSourceCreate(_CG_EVENT_SOURCE_PRIVATE)
+        try:
+            down = cg.CGEventCreateKeyboardEvent(src, keycode, True)
+            try:
+                cg.CGEventSetFlags(down, flags)
+                cg.CGEventPost(_CG_HID_EVENT_TAP, down)
+            finally:
+                if down:
+                    cf.CFRelease(down)
+            if key_delay > 0:
+                time.sleep(key_delay)
+            up = cg.CGEventCreateKeyboardEvent(src, keycode, False)
+            try:
+                cg.CGEventSetFlags(up, flags)
+                cg.CGEventPost(_CG_HID_EVENT_TAP, up)
+            finally:
+                if up:
+                    cf.CFRelease(up)
+        finally:
+            if src:
+                cf.CFRelease(src)
+
+    def press_shortcut(self, shortcut_spec, key_delay=0.02):
+        self.press_keycode(shortcut_spec["keycode"], shortcut_spec["flags"], key_delay=key_delay)
+
+    def paste_cmd_v(self, key_delay=0.02):
+        self.press_keycode(_VK_V, _CG_FLAG_CMD, key_delay=key_delay)
+
+    def _send_unicode_chunk(self, chunk):
+        utf16_bytes = chunk.encode("utf-16-le")
+        n_units = len(utf16_bytes) // 2
+        if n_units == 0:
+            return
+        kind, backend = self._get_backend()
+        if kind == "quartz":
+            q = backend
+            src = q.CGEventSourceCreate(getattr(q, "kCGEventSourceStatePrivate", _CG_EVENT_SOURCE_PRIVATE))
+            tap = getattr(q, "kCGHIDEventTap", _CG_HID_EVENT_TAP)
+            for is_down in (True, False):
+                ev = q.CGEventCreateKeyboardEvent(src, 0, is_down)
+                q.CGEventSetFlags(ev, 0)
+                q.CGEventKeyboardSetUnicodeString(ev, n_units, chunk)
+                q.CGEventPost(tap, ev)
+            return
+
+        cg, cf = backend
+        buf = (ctypes.c_uint16 * n_units).from_buffer_copy(utf16_bytes)
+        src = cg.CGEventSourceCreate(_CG_EVENT_SOURCE_PRIVATE)
+        try:
+            for is_down in (True, False):
+                ev = cg.CGEventCreateKeyboardEvent(src, 0, is_down)
+                try:
+                    cg.CGEventSetFlags(ev, 0)
+                    cg.CGEventKeyboardSetUnicodeString(ev, n_units, buf)
+                    cg.CGEventPost(_CG_HID_EVENT_TAP, ev)
+                finally:
+                    if ev:
+                        cf.CFRelease(ev)
+        finally:
+            if src:
+                cf.CFRelease(src)
+
+    def type_text(self, text, char_delay=0.005):
+        """Type Unicode text using CoreGraphics events (chunked below macOS's 20-UniChar limit)."""
+        lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        for line_idx, line in enumerate(lines):
+            # Chunk safely so each chunk stays <= 16 UTF-16 code units (even with surrogate pairs)
+            pos = 0
+            while pos < len(line):
+                chunk_chars = []
+                units = 0
+                while pos < len(line):
+                    ch = line[pos]
+                    ch_units = 2 if ord(ch) > 0xFFFF else 1
+                    if units + ch_units > 16 and chunk_chars:
+                        break
+                    chunk_chars.append(ch)
+                    units += ch_units
+                    pos += 1
+                self._send_unicode_chunk("".join(chunk_chars))
+                if char_delay > 0:
+                    time.sleep(char_delay)
+            if line_idx < len(lines) - 1:
+                self.press_keycode(_VK_RETURN, 0, key_delay=char_delay)
+
+
 # ---------------------------------------------------------------- GUI
 def run_app():
+    import subprocess
     import objc
     import rumps
     from AppKit import (
         NSApplication, NSPanel, NSScrollView, NSTextView, NSButton, NSTextField,
+        NSView, NSWorkspace,
         NSMakeRect, NSBackingStoreBuffered, NSPasteboard, NSPasteboardTypeString,
         NSEvent, NSFont, NSFloatingWindowLevel, NSSound, NSScreen,
     )
@@ -1088,9 +1579,10 @@ def run_app():
     TITLED, CLOSABLE, RESIZABLE = 1 << 0, 1 << 1, 1 << 3
     UTILITY, NONACTIVATING = 1 << 4, 1 << 7
     MASK_FLAGS, MASK_KEYDOWN = 1 << 12, 1 << 10
-    W_SIZABLE, H_SIZABLE, MIN_X_MARGIN, MAX_Y_MARGIN = 2, 16, 1, 32
+    W_SIZABLE, H_SIZABLE = 2, 16
+    MIN_X_MARGIN, MIN_Y_MARGIN, MAX_Y_MARGIN = 1, 8, 32
 
-    cfg = load_config()
+    cfg = ensure_mac_config(load_config(), CONFIG_PATH)
     hk_code, hk_mask = HOTKEYS.get(cfg["hotkey"], HOTKEYS["right_option"])
     hk_label = HOTKEY_LABEL.get(cfg["hotkey"], "Right ⌥")
 
@@ -1100,10 +1592,30 @@ def run_app():
         pb.setString_forType_(text, NSPasteboardTypeString)
 
     def play(name):
-        if cfg["sounds"]:
+        if cfg.get("sounds", True):
             s = NSSound.soundNamed_(name)
             if s:
                 s.play()
+
+    def is_accessibility_trusted():
+        try:
+            from ApplicationServices import AXIsProcessTrusted
+            return bool(AXIsProcessTrusted())
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _make_radio(title, frame, target, action, tag):
+        if hasattr(NSButton, "radioButtonWithTitle_target_action_"):
+            btn = NSButton.radioButtonWithTitle_target_action_(title, target, action)
+            btn.setFrame_(frame)
+        else:
+            btn = NSButton.alloc().initWithFrame_(frame)
+            btn.setButtonType_(4)  # NSRadioButton
+            btn.setTitle_(title)
+            btn.setTarget_(target)
+            btn.setAction_(action)
+        btn.setTag_(tag)
+        return btn
 
     class Panel(NSObject):
         def initWithApp_(self, app):
@@ -1113,8 +1625,9 @@ def run_app():
             self.app = app
             style = TITLED | CLOSABLE | RESIZABLE | UTILITY | NONACTIVATING
             p = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
-                NSMakeRect(0, 0, 480, 260), style, NSBackingStoreBuffered, False)
+                NSMakeRect(0, 0, 540, 220), style, NSBackingStoreBuffered, False)
             p.setTitle_("MedDictate")
+            p.setMinSize_((480, 165))
             p.setLevel_(NSFloatingWindowLevel)
             p.setFloatingPanel_(True)
             p.setHidesOnDeactivate_(False)
@@ -1122,10 +1635,38 @@ def run_app():
             p.setBecomesKeyOnlyIfNeeded_(True)
             cv = p.contentView()
 
-            scroll = NSScrollView.alloc().initWithFrame_(NSMakeRect(12, 52, 456, 196))
+            # Top output-mode bar (pinned to top when resized)
+            mode_bar = NSView.alloc().initWithFrame_(NSMakeRect(0, 184, 540, 32))
+            mode_bar.setAutoresizingMask_(W_SIZABLE | MIN_Y_MARGIN)
+
+            mode_lbl = NSTextField.labelWithString_("Output:")
+            mode_lbl.setFrame_(NSMakeRect(12, 6, 48, 18))
+            mode_lbl.setTextColor_(objc.lookUpClass("NSColor").secondaryLabelColor())
+            mode_bar.addSubview_(mode_lbl)
+
+            cursor_radio = _make_radio(
+                "Insert at cursor", NSMakeRect(64, 5, 126, 20), self, "selectOutputMode:", 0
+            )
+            shortcut_radio = _make_radio(
+                f"{app.shortcut_label()} → Insert", NSMakeRect(194, 5, 196, 20), self, "selectOutputMode:", 1
+            )
+            clipboard_radio = _make_radio(
+                "Clipboard only", NSMakeRect(394, 5, 134, 20), self, "selectOutputMode:", 2
+            )
+            mode_bar.addSubview_(cursor_radio)
+            mode_bar.addSubview_(shortcut_radio)
+            mode_bar.addSubview_(clipboard_radio)
+            cv.addSubview_(mode_bar)
+            self.mode_radios = {
+                "cursor": cursor_radio,
+                "shortcut": shortcut_radio,
+                "clipboard": clipboard_radio,
+            }
+
+            scroll = NSScrollView.alloc().initWithFrame_(NSMakeRect(12, 50, 516, 132))
             scroll.setHasVerticalScroller_(True)
             scroll.setAutoresizingMask_(W_SIZABLE | H_SIZABLE)
-            tv = NSTextView.alloc().initWithFrame_(NSMakeRect(0, 0, 456, 196))
+            tv = NSTextView.alloc().initWithFrame_(NSMakeRect(0, 0, 516, 132))
             tv.setRichText_(False)
             tv.setFont_(NSFont.systemFontOfSize_(14))
             tv.setAutoresizingMask_(W_SIZABLE)
@@ -1134,11 +1675,12 @@ def run_app():
             cv.addSubview_(scroll)
 
             status = NSTextField.labelWithString_(f"Tap {hk_label} to dictate")
-            status.setFrame_(NSMakeRect(12, 16, 150, 20))
+            status.setFrame_(NSMakeRect(12, 16, 224, 20))
+            status.setAutoresizingMask_(W_SIZABLE | MAX_Y_MARGIN)
             status.setTextColor_(objc.lookUpClass("NSColor").secondaryLabelColor())
             cv.addSubview_(status)
 
-            recb = NSButton.alloc().initWithFrame_(NSMakeRect(166, 10, 104, 32))
+            recb = NSButton.alloc().initWithFrame_(NSMakeRect(240, 10, 96, 32))
             recb.setTitle_("● Start")
             recb.setBezelStyle_(1)
             recb.setTarget_(self)
@@ -1147,7 +1689,7 @@ def run_app():
             cv.addSubview_(recb)
             self.recb = recb
 
-            clear = NSButton.alloc().initWithFrame_(NSMakeRect(274, 10, 86, 32))
+            clear = NSButton.alloc().initWithFrame_(NSMakeRect(340, 10, 86, 32))
             clear.setTitle_("Clear")
             clear.setBezelStyle_(1)
             clear.setTarget_(self)
@@ -1155,7 +1697,7 @@ def run_app():
             clear.setAutoresizingMask_(MIN_X_MARGIN | MAX_Y_MARGIN)
             cv.addSubview_(clear)
 
-            copyb = NSButton.alloc().initWithFrame_(NSMakeRect(364, 10, 104, 32))
+            copyb = NSButton.alloc().initWithFrame_(NSMakeRect(430, 10, 98, 32))
             copyb.setTitle_("Copy")
             copyb.setBezelStyle_(1)
             copyb.setKeyEquivalent_("\r")
@@ -1165,10 +1707,21 @@ def run_app():
             cv.addSubview_(copyb)
 
             vf = NSScreen.mainScreen().visibleFrame()
-            p.setFrameOrigin_((vf.origin.x + vf.size.width - 500,
-                               vf.origin.y + vf.size.height - 290))
+            p.setFrameOrigin_((vf.origin.x + vf.size.width - 560,
+                               vf.origin.y + vf.size.height - 250))
             self.panel, self.tv, self.status = p, tv, status
+            self.setOutputMode_shortcutLabel_(app.output_mode, app.shortcut_label())
             return self
+
+        def selectOutputMode_(self, sender):
+            tag = int(sender.tag())
+            if 0 <= tag < len(OUTPUT_MODES):
+                self.app.set_output_mode(OUTPUT_MODES[tag])
+
+        def setOutputMode_shortcutLabel_(self, mode, shortcut_label):
+            self.mode_radios["shortcut"].setTitle_(f"{shortcut_label} → Insert")
+            for key, radio in self.mode_radios.items():
+                radio.setState_(1 if key == mode else 0)
 
         def toggleRec_(self, sender):  # noqa: ARG002
             self.app.toggle()
@@ -1203,26 +1756,173 @@ def run_app():
             self.state = "loading"
             self.recorder = Recorder()
             self.tr = Transcriber(cfg)
+            self.key_sender = MacKeySender()
             self._stream = None
             self.panel = None
             self.history = []
             self._armed = False
             self._down_at = 0.0
+            self._sending_keys = False
             self.monitors = []
+            self.output_mode = resolve_output_mode(cfg)
+            self._config_sig = _file_sig(CONFIG_PATH)
+
             self.toggle_item = rumps.MenuItem(f"Start dictation ({hk_label})", callback=self.menu_toggle)
             self.status_item = rumps.MenuItem("Loading MedASR…")
             self.recent = rumps.MenuItem("Recent")
             self.recent.add(rumps.MenuItem("(none yet)"))
+
+            self.mode_cursor_item = rumps.MenuItem(
+                "Insert at cursor", callback=lambda _: self.set_output_mode("cursor")
+            )
+            self.mode_shortcut_item = rumps.MenuItem(
+                f"Press {self.shortcut_label()}, then insert",
+                callback=lambda _: self.set_output_mode("shortcut"),
+            )
+            self.mode_clipboard_item = rumps.MenuItem(
+                "Clipboard only (cursor off)",
+                callback=lambda _: self.set_output_mode("clipboard"),
+            )
+            self._refresh_mode_menu()
+
             self.menu = [
                 self.status_item, None, self.toggle_item,
                 rumps.MenuItem("Show window", callback=self.show_window),
                 self.recent, None,
+                self.mode_cursor_item,
+                self.mode_shortcut_item,
+                self.mode_clipboard_item, None,
+                rumps.MenuItem("Edit word fixes", callback=self.open_fixes),
                 rumps.MenuItem("Open config file", callback=self.open_config),
                 rumps.MenuItem("Quit MedDictate", callback=self.quit_app),
             ]
             self.timer = rumps.Timer(self.tick, 0.5)
+            self.config_timer = rumps.Timer(self.check_config, 1.0)
             self.boot_timer = rumps.Timer(self.boot, 0.3)
             self.boot_timer.start()
+
+        # ---- output mode helpers
+        def shortcut_label(self):
+            return format_mac_shortcut(cfg.get("focus_shortcut", DEFAULT_FOCUS_SHORTCUT))
+
+        def _refresh_mode_menu(self):
+            self.mode_cursor_item.state = int(self.output_mode == "cursor")
+            self.mode_shortcut_item.title = f"Press {self.shortcut_label()}, then insert"
+            self.mode_shortcut_item.state = int(self.output_mode == "shortcut")
+            self.mode_clipboard_item.state = int(self.output_mode == "clipboard")
+
+        def _refresh_mode_ui(self):
+            self._refresh_mode_menu()
+            if self.panel is not None:
+                self.panel.setOutputMode_shortcutLabel_(self.output_mode, self.shortcut_label())
+
+        def set_output_mode(self, mode, persist=True):
+            if mode not in OUTPUT_MODES:
+                return
+            self.output_mode = mode
+            cfg["output_mode"] = mode
+            cfg["insert_at_cursor"] = (mode != "clipboard")
+            if persist:
+                try:
+                    save_output_mode(mode, CONFIG_PATH)
+                    self._config_sig = _file_sig(CONFIG_PATH)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Could not persist output_mode to config.json (%s)", e)
+            self._refresh_mode_ui()
+            if self.state == "idle" and self.panel is not None:
+                sc = self.shortcut_label()
+                labels = {
+                    "cursor": "Default: Insert at cursor",
+                    "shortcut": f"Default: Press {sc}, then insert",
+                    "clipboard": "Default: Clipboard only (cursor off)",
+                }
+                self.panel.setStatus_(labels[mode])
+            log.info("Output mode set to %s (saved=%s)", mode, persist)
+
+        def sync_config_if_changed(self):
+            """Reload editable settings (such as focus_shortcut) when config.json changes on disk."""
+            sig = _file_sig(CONFIG_PATH)
+            if sig is None or sig == self._config_sig:
+                return False
+            self._config_sig = sig
+            try:
+                disk = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+                if not isinstance(disk, dict):
+                    return False
+            except Exception as e:  # noqa: BLE001
+                log.warning("Could not reload config.json (%s)", e)
+                return False
+
+            old_label = self.shortcut_label()
+            old_mode = self.output_mode
+            for k in _MAC_RELOADABLE_CONFIG_KEYS:
+                if k in disk:
+                    cfg[k] = disk[k]
+            cfg["focus_shortcut"] = str(cfg.get("focus_shortcut") or DEFAULT_FOCUS_SHORTCUT)
+            cfg["focus_shortcut_delay_ms"] = clamp_shortcut_delay_ms(
+                cfg.get("focus_shortcut_delay_ms", DEFAULT_FOCUS_SHORTCUT_DELAY_MS)
+            )
+            cfg["insert_method"] = str(cfg.get("insert_method") or "paste").strip().lower()
+            new_mode = resolve_output_mode(disk if ("output_mode" in disk or "insert_at_cursor" in disk) else cfg)
+            cfg["output_mode"] = new_mode
+            cfg["insert_at_cursor"] = (new_mode != "clipboard")
+            self.output_mode = new_mode
+
+            if new_mode != old_mode or self.shortcut_label() != old_label:
+                self._refresh_mode_ui()
+            return True
+
+        def check_config(self, _):
+            self.sync_config_if_changed()
+
+        def _is_self_focused(self):
+            try:
+                if self.panel is not None and self.panel.panel.isKeyWindow():
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                front = NSWorkspace.sharedWorkspace().frontmostApplication()
+                if front is not None and front.processIdentifier() == os.getpid():
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            return False
+
+        def insert_at_cursor(self, text, use_shortcut=False, shortcut_spec=None):
+            """Insert text into the active app on macOS (EHR, Notes, browser, etc.).
+
+            When use_shortcut is True, sends shortcut_spec (e.g. Option+S) and waits
+            focus_shortcut_delay_ms for the target field to focus before inserting.
+            Returns (inserted: bool, reason: str | None).
+            """
+            if is_accessibility_trusted() is False:
+                return False, "accessibility"
+            if self._is_self_focused():
+                return False, "self_focused"
+            try:
+                method = cfg.get("insert_method", "paste")
+                self._sending_keys = True
+                try:
+                    if use_shortcut and shortcut_spec is not None:
+                        self.key_sender.press_shortcut(shortcut_spec)
+                        delay_s = clamp_shortcut_delay_ms(
+                            cfg.get("focus_shortcut_delay_ms", DEFAULT_FOCUS_SHORTCUT_DELAY_MS)
+                        ) / 1000.0
+                        if delay_s > 0:
+                            time.sleep(delay_s)
+                    if method == "type":
+                        self.key_sender.type_text(text)
+                    else:
+                        set_clipboard(text)
+                        time.sleep(0.05)
+                        self.key_sender.paste_cmd_v()
+                finally:
+                    self._sending_keys = False
+                return True, None
+            except Exception:  # noqa: BLE001
+                log.exception("insert at cursor failed")
+                return False, "error"
 
         # ---- startup (runs on main thread once the run loop is up)
         def boot(self, timer):
@@ -1231,8 +1931,11 @@ def run_app():
                 NSApplication.sharedApplication().setActivationPolicy_(1)  # accessory: no Dock icon
             except Exception:  # noqa: BLE001
                 pass
+            load_fixes()  # creates word_fixes.json on first run
             self.panel = Panel.alloc().initWithApp_(self)
+            self._refresh_mode_ui()
             self.install_hotkey()
+            self.config_timer.start()
             threading.Thread(target=self.load_model, daemon=True).start()
 
         def install_hotkey(self):
@@ -1246,6 +1949,8 @@ def run_app():
                 self.panel.setStatus_("Allow Accessibility, then restart")
 
             def on_flags(event):
+                if self._sending_keys:
+                    return
                 try:
                     if event.keyCode() != hk_code:
                         self._armed = False
@@ -1261,6 +1966,8 @@ def run_app():
                     log.exception("hotkey error: %s", e)
 
             def on_key(event):  # another key while holding = a chord, not a tap
+                if self._sending_keys:
+                    return
                 self._armed = False
 
             def local_flags(event):
@@ -1377,16 +2084,60 @@ def run_app():
                 AppHelper.callAfter(self.done_error, str(e))
 
         def done(self, text):
+            self.sync_config_if_changed()
             self.state = "idle"
             self.title = "🎙"
             if not text:
                 self.panel.setStatus_("No speech detected")
                 return
-            if cfg["auto_copy"]:
+
+            mode = self.output_mode
+            inserted = False
+            fail_reason = None
+            already_copied = False
+            shortcut_error = None
+            shortcut_spec = None
+
+            if mode == "shortcut":
+                raw_shortcut = cfg.get("focus_shortcut", DEFAULT_FOCUS_SHORTCUT)
+                try:
+                    shortcut_spec = parse_mac_shortcut(raw_shortcut)
+                except ValueError as e:
+                    shortcut_error = str(e)
+                    log.warning("Invalid focus_shortcut in config.json (%s)", e)
+                else:
+                    inserted, fail_reason = self.insert_at_cursor(
+                        text, use_shortcut=True, shortcut_spec=shortcut_spec
+                    )
+                    already_copied = inserted and cfg.get("insert_method", "paste") != "type"
+            elif mode == "cursor":
+                inserted, fail_reason = self.insert_at_cursor(text, use_shortcut=False)
+                already_copied = inserted and cfg.get("insert_method", "paste") != "type"
+
+            if (cfg.get("auto_copy", True) or inserted or mode == "clipboard") and not already_copied:
                 set_clipboard(text)
+
             self.panel.tv.setString_(text)
-            self.panel.setStatus_("Copied to clipboard ✓  (⌘V to paste)" if cfg["auto_copy"] else "Done")
-            if cfg["show_window"]:
+
+            if shortcut_error is not None:
+                msg = "Invalid focus_shortcut in config.json — copied ✓"
+            elif inserted and mode == "shortcut":
+                sc = shortcut_spec["label"]
+                msg = f"Sent {sc} & inserted ✓  (also on clipboard)"
+            elif inserted:
+                msg = "Inserted at cursor ✓  (also on clipboard)"
+            elif fail_reason == "accessibility":
+                msg = "Copied ✓  (allow Accessibility to insert)"
+            elif mode == "shortcut":
+                sc = shortcut_spec["label"] if shortcut_spec else self.shortcut_label()
+                msg = f"Copied ✓  (focus target app for {sc})"
+            elif cfg.get("auto_copy", True) or mode == "clipboard":
+                msg = "Copied to clipboard ✓  (⌘V to paste)"
+            else:
+                msg = "Done"
+
+            self.panel.setStatus_(msg)
+            if cfg.get("show_window", True):
                 self.panel.show()
             play("Glass")
             self.add_recent(text)
@@ -1416,19 +2167,28 @@ def run_app():
             if self.panel:
                 self.panel.show()
 
+        def open_fixes(self, _):
+            load_fixes()
+            subprocess.Popen(["open", "-t", str(FIXES_PATH)])
+
         def open_config(self, _):
-            os.system(f'open -t "{CONFIG_PATH}"')
+            subprocess.Popen(["open", "-t", str(CONFIG_PATH)])
 
         def quit_app(self, _):
             if self._stream is not None:
                 self._stream.cancel()
                 self._stream = None
+            try:
+                self.config_timer.stop()
+            except Exception:  # noqa: BLE001
+                pass
             for m in self.monitors:
                 if m is not None:
                     NSEvent.removeMonitor_(m)
             rumps.quit_application()
 
-    log.info("Starting MedDictate (hotkey=%s)", cfg["hotkey"])
+    log.info("Starting MedDictate (hotkey=%s, output_mode=%s, focus_shortcut=%s)",
+             cfg["hotkey"], cfg.get("output_mode"), cfg.get("focus_shortcut", DEFAULT_FOCUS_SHORTCUT))
     App().run()
 
 
