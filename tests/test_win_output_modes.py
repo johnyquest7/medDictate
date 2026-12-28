@@ -652,24 +652,26 @@ class AppWorkflowTests(unittest.TestCase):
         packed = self.app.root.packed_children
         self.assertEqual(len(packed), 3)
         self.assertIs(packed[-1][0], self.app.text)
+        self.assertEqual(self.app.text.kwargs.get("height"), 2)
         self.assertEqual(packed[0][1].get("side"), "top")
         self.assertEqual(packed[1][1].get("side"), "bottom")
 
-        # Simulate a 150% Windows DPI display (144 DPI) where controls need 700x380 px
+        # Simulate a 150% Windows DPI display (144 DPI) with compact 2-line text height
         orig_dpi, orig_rw, orig_rh = mw.tk.Tk.dpi, mw.tk.Tk.req_w, mw.tk.Tk.req_h
         try:
             mw.tk.Tk.dpi = 144.0
             mw.tk.Tk.req_w = 700
-            mw.tk.Tk.req_h = 380
+            mw.tk.Tk.req_h = 210
             hidpi_app = mw.App()
             geom = hidpi_app.root.geometries[-1]
             size_part = geom.split("+")[0]
             w, h = (int(x) for x in size_part.split("x"))
             self.assertGreaterEqual(w, 736)
-            self.assertGreaterEqual(h, 480)
+            self.assertGreaterEqual(h, 228)
+            self.assertLess(h, 300)
             self.assertIsNotNone(hidpi_app.root.minsize_val)
             self.assertGreaterEqual(hidpi_app.root.minsize_val[0], 700)
-            self.assertGreaterEqual(hidpi_app.root.minsize_val[1], 380)
+            self.assertGreaterEqual(hidpi_app.root.minsize_val[1], 210)
         finally:
             mw.tk.Tk.dpi, mw.tk.Tk.req_w, mw.tk.Tk.req_h = orig_dpi, orig_rw, orig_rh
 

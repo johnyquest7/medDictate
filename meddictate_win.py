@@ -672,7 +672,7 @@ class App:
         self.recb = tk.Button(bar, text="● Start", width=9, command=self.toggle)
         self.recb.pack(side="right")
 
-        self.text = tk.Text(self.root, wrap="word", font=(base, 11), undo=True, width=40, height=7)
+        self.text = tk.Text(self.root, wrap="word", font=(base, 11), undo=True, width=40, height=2)
         self.text.pack(side="top", fill="both", expand=True, padx=10, pady=(2, 4))
 
         self.root.update_idletasks()
@@ -685,9 +685,9 @@ class App:
         req_h = self.root.winfo_reqheight()
         pad = int(round(24 * dpi_scale))
         win_w = min(sw - 40, max(int(round(540 * dpi_scale)), req_w + pad))
-        win_h = min(sh - 100, max(int(round(320 * dpi_scale)), req_h + pad))
+        win_h = min(sh - 100, max(int(round(145 * dpi_scale)), req_h + int(round(12 * dpi_scale))))
         min_w = min(win_w, max(req_w + int(round(12 * dpi_scale)), int(round(420 * dpi_scale))))
-        min_h = min(win_h, max(req_h, int(round(220 * dpi_scale))))
+        min_h = min(win_h, max(req_h, int(round(130 * dpi_scale))))
         self.root.minsize(min_w, min_h)
         pos_x = max(20, sw - win_w - int(round(40 * dpi_scale)))
         pos_y = max(20, sh - win_h - int(round(90 * dpi_scale)))
